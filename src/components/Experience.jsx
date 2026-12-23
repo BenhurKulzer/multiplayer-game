@@ -41,7 +41,9 @@ const DEFAULT_PICKUP_POSITIONS = [
 const BOT_COLORS = ["#e74c3c", "#3498db", "#2ecc71", "#f39c12", "#9b59b6"];
 const CONNECT_TIMEOUT_MS = 4000;
 const PLAYER_JOIN_TIMEOUT_MS = 3000;
-const MAX_ACTIVE_BULLETS = 36;
+const MAX_ACTIVE_BULLETS = 28;
+const MAX_ACTIVE_HITS = 12;
+const NETWORK_SYNC_INTERVAL_MS = 50;
 
 const createMemoryState = (id, data, { isBot = false, isLocal = false } = {}) => ({
   id,
@@ -122,6 +124,10 @@ export const Experience = ({
   const startedRef = useRef(false);
   const localModeRef = useRef(false);
   const hitBulletIdsRef = useRef(new Set());
+  const bulletSyncTimerRef = useRef(null);
+  const hitSyncTimerRef = useRef(null);
+  const latestBulletsRef = useRef([]);
+  const latestHitsRef = useRef([]);
   const cleanupJoinRef = useRef(null);
   const joinFallbackTimerRef = useRef(null);
   const readyCalledRef = useRef(false);
@@ -478,6 +484,12 @@ export const Experience = ({
       if (joinFallbackTimerRef.current) {
         clearTimeout(joinFallbackTimerRef.current);
       }
+      if (bulletSyncTimerRef.current) {
+        clearTimeout(bulletSyncTimerRef.current);
+      }
+      if (hitSyncTimerRef.current) {
+        clearTimeout(hitSyncTimerRef.current);
+      }
       if (typeof cleanupJoinRef.current === "function") {
         cleanupJoinRef.current();
       }
@@ -542,7 +554,8 @@ export const Experience = ({
     setBullets((prev) => prev.filter((b) => b.id !== bulletId));
     setHits((prev) => {
       if (prev.some((h) => h.id === bulletId)) return prev;
-      return [...prev, { id: bulletId, position }];
+      const next = prev.length >= MAX_ACTIVE_HITS ? prev.slice(1) : prev;
+      return [...next, { id: bulletId, position }];
     });
   }, []);
 
@@ -565,13 +578,23 @@ export const Experience = ({
   );
 
   useEffect(() => {
+    latestBulletsRef.current = bullets;
     if (!started || localMode || !isHost()) return;
-    setNetworkBullets(bullets);
+    if (bulletSyncTimerRef.current) return;
+    bulletSyncTimerRef.current = setTimeout(() => {
+      bulletSyncTimerRef.current = null;
+      setNetworkBullets(latestBulletsRef.current);
+    }, NETWORK_SYNC_INTERVAL_MS);
   }, [bullets, started, localMode, setNetworkBullets]);
 
   useEffect(() => {
+    latestHitsRef.current = hits;
     if (!started || localMode || !isHost()) return;
-    setNetworkHits(hits);
+    if (hitSyncTimerRef.current) return;
+    hitSyncTimerRef.current = setTimeout(() => {
+      hitSyncTimerRef.current = null;
+      setNetworkHits(latestHitsRef.current);
+    }, NETWORK_SYNC_INTERVAL_MS);
   }, [hits, started, localMode, setNetworkHits]);
 
   const myPlayerId = localMode ? "local-player" : myPlayer()?.id;
@@ -620,7 +643,7 @@ export const Experience = ({
           key={bullet.id}
           {...bullet}
           isLocalHost={effectiveIsHost}
-          onHit={(position) => onHit(bullet.id, position)}
+          onHit={onHit}
           onExpire={onExpireBullet}
         />
       ))}
@@ -629,11 +652,11 @@ export const Experience = ({
         <BulletHit
           key={hit.id}
           {...hit}
-          onEnded={() => onHitEnded(hit.id)}
+          onEnded={onHitEnded}
         />
       ))}
 
-      <Environment preset="sunset" />
+      <Environment preset="sunset" resolution={64} />
     </>
   );
 };

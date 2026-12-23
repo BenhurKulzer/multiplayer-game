@@ -1,7 +1,14 @@
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 
 import { useFrame } from "@react-three/fiber";
-import { BoxGeometry, Color, MathUtils, MeshBasicMaterial, Vector3 } from "three";
+import {
+  BoxGeometry,
+  Color,
+  MathUtils,
+  MeshBasicMaterial,
+  Object3D,
+  Vector3,
+} from "three";
 
 const hitColor = new Color("red");
 hitColor.multiplyScalar(4);
@@ -12,30 +19,23 @@ const hitMaterial = new MeshBasicMaterial({
   color: hitColor,
 });
 
-const HitParticle = ({ target, speed }) => {
-  const ref = useRef();
+// Shared scratch object for zero-allocation instance matrix updates
+const dummy = new Object3D();
 
-  useFrame((_, rawDelta) => {
-    if (!ref.current) return;
-    const delta = Math.min(rawDelta, 0.05);
-    const nextScale = Math.max(0, ref.current.scale.x - speed * delta * 8);
-    ref.current.scale.set(nextScale, nextScale, nextScale);
-    ref.current.position.lerp(target, Math.min(1, speed * delta * 15));
-  });
+export const BulletHit = memo(({ id, nb = 8, position, onEnded }) => {
+  const meshRef = useRef();
 
-  return <mesh ref={ref} scale={1} geometry={hitGeometry} material={hitMaterial} />;
-};
-
-export const BulletHit = ({ nb = 10, position, onEnded }) => {
   const particles = useMemo(
     () =>
       Array.from({ length: nb }, () => ({
+        current: new Vector3(0, 0, 0),
         target: new Vector3(
           MathUtils.randFloat(-0.7, 0.7),
           MathUtils.randFloat(-0.4, 0.7),
           MathUtils.randFloat(-0.7, 0.7)
         ),
-        speed: MathUtils.randFloat(0.25, 0.55),
+        scale: 1,
+        speed: MathUtils.randFloat(0.28, 0.58),
       })),
     [nb]
   );
@@ -45,16 +45,34 @@ export const BulletHit = ({ nb = 10, position, onEnded }) => {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      onEndedRef.current?.();
-    }, 420);
+      onEndedRef.current?.(id);
+    }, 380);
     return () => clearTimeout(timer);
-  }, []);
+  }, [id]);
+
+  useFrame((_, rawDelta) => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    const delta = Math.min(rawDelta, 0.05);
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      p.scale = Math.max(0, p.scale - p.speed * delta * 8.5);
+      p.current.lerp(p.target, Math.min(1, p.speed * delta * 15));
+      dummy.position.copy(p.current);
+      dummy.scale.setScalar(p.scale);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  });
 
   return (
-    <group position={[position.x, position.y, position.z]}>
-      {particles.map((particle, i) => (
-        <HitParticle key={i} {...particle} />
-      ))}
-    </group>
+    <instancedMesh
+      ref={meshRef}
+      position={[position.x, position.y, position.z]}
+      args={[hitGeometry, hitMaterial, nb]}
+      frustumCulled={false}
+    />
   );
-};
+});

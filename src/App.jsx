@@ -58,6 +58,7 @@ const loadInitialProfile = () => {
 
 function App() {
   const [downgradedPerformance, setDowngradedPerformance] = useState(false);
+  const [isMobile] = useState(isMobileDevice);
   const [isTouch, setIsTouch] = useState(isTouchCapableDevice);
   const [profile, setProfile] = useState(loadInitialProfile);
   const [requestedRoomCode, setRequestedRoomCode] = useState(
@@ -241,15 +242,17 @@ function App() {
       )}
 
       <Canvas
-        shadows
+        shadows={!isMobile && !downgradedPerformance}
         camera={{ position: [0, 22, 18], fov: 35, near: 1 }}
-        dpr={[1, 1.25]}
-        gl={{ antialias: true, powerPreference: "high-performance" }}
+        dpr={isMobile ? 1 : [1, 1.25]}
+        gl={{ antialias: !isMobile, powerPreference: "high-performance" }}
         resize={{ scroll: false, debounce: { resize: 50 } }}
       >
         <color attach="background" args={["#242424"]} />
 
-        <PerformanceMonitor onDecline={() => setDowngradedPerformance(true)} />
+        <PerformanceMonitor
+          onDecline={() => setDowngradedPerformance(true)}
+        />
 
         <Suspense>
           <Physics>
@@ -272,9 +275,9 @@ function App() {
           </Physics>
         </Suspense>
 
-        {!downgradedPerformance && playersSummary.length <= 4 && (
+        {!isMobile && !downgradedPerformance && (
           <EffectComposer enableNormalPass={false} multisampling={0}>
-            <Bloom luminanceThreshold={1} intensity={1.0} mipmapBlur />
+            <Bloom luminanceThreshold={1} intensity={0.85} mipmapBlur />
           </EffectComposer>
         )}
       </Canvas>

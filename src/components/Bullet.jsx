@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 
 import { RigidBody, vec3 } from "@react-three/rapier";
 import { BoxGeometry, MeshBasicMaterial } from "three";
@@ -34,7 +34,7 @@ const bulletMaterialDefault = new MeshBasicMaterial({
 });
 bulletMaterialDefault.color.multiplyScalar(28);
 
-export const Bullet = ({
+export const Bullet = memo(({
   id,
   player,
   team,
@@ -105,9 +105,16 @@ export const Bullet = ({
               return;
             }
             hasHitRef.current = true;
-            const hitPos = vec3(rigidbody.current.translation());
-            rigidbody.current.setEnabled(false);
-            onHit(hitPos);
+            const rb = rigidbody.current;
+            const hitPos = vec3(rb.translation());
+            queueMicrotask(() => {
+              try {
+                rb.setEnabled(false);
+              } catch {
+                // body may already be unmounted
+              }
+            });
+            onHit(id, hitPos);
           }}
           sensor
           userData={{
@@ -128,4 +135,4 @@ export const Bullet = ({
       </group>
     </group>
   );
-};
+});

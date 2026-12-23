@@ -33,6 +33,18 @@ let activeAudio = null;
 let lastQuoteAt = 0;
 let lastSrcByEvent = {};
 let quoteSeq = 0;
+const quoteAudioCache = new Map();
+
+const getCachedQuoteAudio = (src) => {
+  if (typeof Audio === "undefined") return null;
+  let audio = quoteAudioCache.get(src);
+  if (!audio) {
+    audio = new Audio(src);
+    audio.preload = "auto";
+    quoteAudioCache.set(src, audio);
+  }
+  return audio;
+};
 
 const pickRandomQuote = (event) => {
   const list = SMZINHO_QUOTES[event];
@@ -63,12 +75,15 @@ export const triggerSmzinhoQuote = (event, onQuote) => {
       activeAudio.pause();
       activeAudio.currentTime = 0;
     }
-    const audio = new Audio(quote.src);
-    audio.volume = 0.65;
-    activeAudio = audio;
-    const p = audio.play();
-    if (p && typeof p.catch === "function") {
-      p.catch(() => {});
+    const audio = getCachedQuoteAudio(quote.src);
+    if (audio) {
+      audio.volume = 0.65;
+      audio.currentTime = 0;
+      activeAudio = audio;
+      const p = audio.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(() => {});
+      }
     }
   } catch {
     // ignore autoplay/audio errors

@@ -2,7 +2,14 @@ import { memo, useMemo, useRef } from "react";
 
 import { Billboard, Text, useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { Box3, Group, MeshStandardMaterial, Vector3 } from "three";
+import {
+  Box3,
+  CircleGeometry,
+  Group,
+  MeshStandardMaterial,
+  RingGeometry,
+  Vector3,
+} from "three";
 
 import { getWeaponConfig } from "../gameConfig";
 
@@ -18,6 +25,9 @@ const waterGunMaterial = new MeshStandardMaterial({
   emissiveIntensity: 0.35,
   roughness: 0.25,
 });
+
+const haloRingGeometry = new RingGeometry(0.58, 0.82, 20);
+const haloDiscGeometry = new CircleGeometry(0.58, 20);
 
 const TARGET_WEAPON_SIZE = 1.25;
 
@@ -72,9 +82,10 @@ export const WeaponPickup = memo(({ weapon, position }) => {
     return wrapper;
   }, [nodes, weapon]);
 
-  useFrame((state) => {
+  useFrame((state, rawDelta) => {
     if (!spinRef.current) return;
-    spinRef.current.rotation.y += 0.02;
+    const delta = Math.min(rawDelta, 0.05);
+    spinRef.current.rotation.y += delta * 1.2;
     spinRef.current.position.y =
       0.75 + Math.sin(state.clock.elapsedTime * 2.8 + position.x) * 0.1;
   });
@@ -82,14 +93,12 @@ export const WeaponPickup = memo(({ weapon, position }) => {
   return (
     <group position={[position.x, 0, position.z]}>
       {/* Ground halo */}
-      <mesh rotation-x={-Math.PI / 2} position-y={0.05}>
-        <ringGeometry args={[0.58, 0.82, 24]} />
+      <mesh rotation-x={-Math.PI / 2} position-y={0.05} geometry={haloRingGeometry}>
         <meshBasicMaterial color={color} transparent opacity={0.85} />
       </mesh>
 
       {/* Soft inner glow disc */}
-      <mesh rotation-x={-Math.PI / 2} position-y={0.04}>
-        <circleGeometry args={[0.58, 24]} />
+      <mesh rotation-x={-Math.PI / 2} position-y={0.04} geometry={haloDiscGeometry}>
         <meshBasicMaterial color={color} transparent opacity={0.18} />
       </mesh>
 

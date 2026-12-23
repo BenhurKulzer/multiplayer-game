@@ -18,8 +18,8 @@ import { triggerSmzinhoQuote } from "../smzinho";
 import { Soldier } from "./Soldier";
 
 const MOVEMENT_SPEED = 202;
-const POS_SYNC_INTERVAL_MS = 50;
-const BOT_AI_INTERVAL_MS = 130;
+const POS_SYNC_INTERVAL_MS = 66;
+const BOT_AI_INTERVAL_MS = 240;
 const PICKUP_RADIUS = 2.4;
 const BOT_PICKUP_RADIUS = 1.9;
 const MAX_DELTA = 0.05;
@@ -69,7 +69,7 @@ const CAMERA_LOCKED_TOUCH = {
   three: 0,
 };
 
-export const SoldierController = ({
+export const SoldierController = memo(({
   state,
   joystick,
   mobileInputRef,
@@ -624,7 +624,14 @@ export const SoldierController = ({
               state.setState("health", 0);
               onStatsChange?.();
 
-              rigidbody.current?.setEnabled(false);
+              const rb = rigidbody.current;
+              queueMicrotask(() => {
+                try {
+                  rb?.setEnabled(false);
+                } catch {
+                  // body may already be unmounted
+                }
+              });
 
               if (respawnTimerRef.current) {
                 clearTimeout(respawnTimerRef.current);
@@ -680,7 +687,7 @@ export const SoldierController = ({
       </RigidBody>
     </group>
   );
-};
+});
 
 const PlayerInfo = memo(({ name, color, health }) => {
   const clampedHealth = Math.max(0, Math.min(100, health));
@@ -707,7 +714,7 @@ const PlayerInfo = memo(({ name, color, health }) => {
   );
 });
 
-const Crosshair = (props) => {
+const Crosshair = memo((props) => {
   return (
     <group {...props}>
       <mesh position-z={1}>
@@ -741,4 +748,4 @@ const Crosshair = (props) => {
       </mesh>
     </group>
   );
-};
+});

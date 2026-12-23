@@ -46,10 +46,13 @@ export const Soldier = React.memo(function Soldier({
 
   const { nodes } = useGraph(clone);
   const { actions } = useAnimations(animations, group);
-  if (actions["Death"]) {
-    actions["Death"].loop = LoopOnce;
-    actions["Death"].clampWhenFinished = true;
-  }
+
+  useEffect(() => {
+    if (actions["Death"]) {
+      actions["Death"].loop = LoopOnce;
+      actions["Death"].clampWhenFinished = true;
+    }
+  }, [actions]);
 
   useEffect(() => {
     const action = actions[animation];
@@ -97,27 +100,13 @@ export const Soldier = React.memo(function Soldier({
     }
 
     // ASSIGNING CHARACTER COLOR
-    nodes.Body?.traverse((child) => {
-      if (child.isMesh && child.material?.name === "Character_Main") {
-        child.material = playerColorMaterial;
-      }
-      if (child.isMesh) {
-        child.castShadow = true;
-        child.receiveShadow = true;
-      }
-    });
-    nodes.Head?.traverse((child) => {
-      if (child.isMesh && child.material?.name === "Character_Main") {
-        child.material = playerColorMaterial;
-      }
-    });
     clone.traverse((child) => {
-      if (child.isMesh && child.material?.name === "Character_Main") {
+      if (!child.isMesh) return;
+      if (child.material?.name === "Character_Main") {
         child.material = playerColorMaterial;
       }
-      if (child.isMesh) {
-        child.castShadow = true;
-      }
+      child.castShadow = true;
+      child.receiveShadow = true;
     });
   }, [nodes, clone, weapon, playerColorMaterial]);
 
