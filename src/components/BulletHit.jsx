@@ -1,60 +1,60 @@
 import { useEffect, useMemo, useRef } from "react";
 
-import { Instance, Instances } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { Color, MathUtils, Vector3 } from "three";
+import { BoxGeometry, Color, MathUtils, MeshBasicMaterial, Vector3 } from "three";
 
-import { isHost } from "playroomkit";
+const hitColor = new Color("red");
+hitColor.multiplyScalar(4);
 
-const bulletHitcolor = new Color("red");
-bulletHitcolor.multiplyScalar(12);
+const hitGeometry = new BoxGeometry(0.1, 0.1, 0.1);
+const hitMaterial = new MeshBasicMaterial({
+  toneMapped: false,
+  color: hitColor,
+});
 
-const AnimatedBox = ({ scale, target, speed }) => {
+const HitParticle = ({ target, speed }) => {
   const ref = useRef();
-  useFrame((_, delta) => {
-    if (ref.current.scale.x > 0) {
-      ref.current.scale.x =
-        ref.current.scale.y =
-        ref.current.scale.z -=
-          speed * delta;
-    }
-    ref.current.position.lerp(target, speed);
+
+  useFrame((_, rawDelta) => {
+    if (!ref.current) return;
+    const delta = Math.min(rawDelta, 0.05);
+    const nextScale = Math.max(0, ref.current.scale.x - speed * delta * 8);
+    ref.current.scale.set(nextScale, nextScale, nextScale);
+    ref.current.position.lerp(target, Math.min(1, speed * delta * 15));
   });
-  return <Instance ref={ref} scale={scale} position={[0, 0, 0]} />;
+
+  return <mesh ref={ref} scale={1} geometry={hitGeometry} material={hitMaterial} />;
 };
 
-export const BulletHit = ({ nb = 100, position, onEnded }) => {
-  const boxes = useMemo(
+export const BulletHit = ({ nb = 10, position, onEnded }) => {
+  const particles = useMemo(
     () =>
       Array.from({ length: nb }, () => ({
         target: new Vector3(
-          MathUtils.randFloat(-0.6, 0.6),
-          MathUtils.randFloat(-0.6, 0.6),
-          MathUtils.randFloat(-0.6, 0.6)
+          MathUtils.randFloat(-0.7, 0.7),
+          MathUtils.randFloat(-0.4, 0.7),
+          MathUtils.randFloat(-0.7, 0.7)
         ),
-        scale: 0.1, //MathUtils.randFloat(0.03, 0.09),
-        speed: MathUtils.randFloat(0.1, 0.3),
+        speed: MathUtils.randFloat(0.25, 0.55),
       })),
     [nb]
   );
 
+  const onEndedRef = useRef(onEnded);
+  onEndedRef.current = onEnded;
+
   useEffect(() => {
-    setTimeout(() => {
-      if (isHost()) {
-        onEnded();
-      }
-    }, 500);
+    const timer = setTimeout(() => {
+      onEndedRef.current?.();
+    }, 420);
+    return () => clearTimeout(timer);
   }, []);
 
   return (
     <group position={[position.x, position.y, position.z]}>
-      <Instances>
-        <boxGeometry />
-        <meshStandardMaterial toneMapped={false} color={bulletHitcolor} />
-        {boxes.map((box, i) => (
-          <AnimatedBox key={i} {...box} />
-        ))}
-      </Instances>
+      {particles.map((particle, i) => (
+        <HitParticle key={i} {...particle} />
+      ))}
     </group>
   );
 };

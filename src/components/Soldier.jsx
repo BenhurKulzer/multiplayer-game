@@ -5,6 +5,15 @@ import { useAnimations, useGLTF } from "@react-three/drei";
 import { Color, LoopOnce, MeshStandardMaterial } from "three";
 import { SkeletonUtils } from "three-stdlib";
 
+import { getWeaponConfig } from "../gameConfig";
+
+const waterGunHandMaterial = new MeshStandardMaterial({
+  color: "#0ea5e9",
+  emissive: "#0284c7",
+  emissiveIntensity: 0.25,
+  roughness: 0.25,
+});
+
 const WEAPONS = [
   "GrenadeLauncher",
   "AK",
@@ -22,7 +31,7 @@ const WEAPONS = [
   "Sniper_2",
 ];
 
-export function Soldier({
+export const Soldier = React.memo(function Soldier({
   color = "black",
   animation = "Idle",
   weapon = "AK",
@@ -43,9 +52,11 @@ export function Soldier({
   }
 
   useEffect(() => {
-    actions[animation].reset().fadeIn(0.2).play();
-    return () => actions[animation]?.fadeOut(0.2);
-  }, [animation]);
+    const action = actions[animation];
+    if (!action) return;
+    action.reset().fadeIn(0.2).play();
+    return () => action.fadeOut(0.2);
+  }, [animation, actions]);
 
   const playerColorMaterial = useMemo(
     () =>
@@ -54,15 +65,40 @@ export function Soldier({
       }),
     [color]
   );
+
   useEffect(() => {
+    return () => {
+      playerColorMaterial.dispose();
+    };
+  }, [playerColorMaterial]);
+
+  useEffect(() => {
+    const cfg = getWeaponConfig(weapon);
+    const activeNodeName = cfg.modelNode || weapon;
+
     WEAPONS.forEach((wp) => {
-      const isCurrentWeapon = wp === weapon;
-      nodes[wp].visible = isCurrentWeapon;
+      if (nodes[wp]) {
+        nodes[wp].visible = wp === activeNodeName;
+      }
     });
 
+    if (nodes.Pistol) {
+      nodes.Pistol.traverse((child) => {
+        if (!child.isMesh) return;
+        if (cfg.isWaterGun) {
+          if (!child.userData.__origMaterial) {
+            child.userData.__origMaterial = child.material;
+          }
+          child.material = waterGunHandMaterial;
+        } else if (child.userData.__origMaterial) {
+          child.material = child.userData.__origMaterial;
+        }
+      });
+    }
+
     // ASSIGNING CHARACTER COLOR
-    nodes.Body.traverse((child) => {
-      if (child.isMesh && child.material.name === "Character_Main") {
+    nodes.Body?.traverse((child) => {
+      if (child.isMesh && child.material?.name === "Character_Main") {
         child.material = playerColorMaterial;
       }
       if (child.isMesh) {
@@ -70,20 +106,20 @@ export function Soldier({
         child.receiveShadow = true;
       }
     });
-    nodes.Head.traverse((child) => {
-      if (child.isMesh && child.material.name === "Character_Main") {
+    nodes.Head?.traverse((child) => {
+      if (child.isMesh && child.material?.name === "Character_Main") {
         child.material = playerColorMaterial;
       }
     });
     clone.traverse((child) => {
-      if (child.isMesh && child.material.name === "Character_Main") {
+      if (child.isMesh && child.material?.name === "Character_Main") {
         child.material = playerColorMaterial;
       }
       if (child.isMesh) {
         child.castShadow = true;
       }
     });
-  }, [nodes, clone]);
+  }, [nodes, clone, weapon, playerColorMaterial]);
 
   return (
     <group {...props} dispose={null} ref={group}>
@@ -131,6 +167,6 @@ export function Soldier({
       </group>
     </group>
   );
-}
+});
 
 useGLTF.preload("/models/Character_Soldier.gltf");

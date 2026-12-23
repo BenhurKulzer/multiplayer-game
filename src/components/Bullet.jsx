@@ -1,36 +1,87 @@
 import { useEffect, useRef } from "react";
 
 import { RigidBody, vec3 } from "@react-three/rapier";
-import { MeshBasicMaterial } from "three";
+import { BoxGeometry, MeshBasicMaterial } from "three";
 
-import { isHost } from "playroomkit";
-
+import { playSound } from "../playerUtils";
 import { WEAPON_OFFSET } from "./SoldierController";
 
-const BULLET_SPEED = 20;
+const DEFAULT_BULLET_SPEED = 20;
+const DEFAULT_BULLET_LIFETIME_MS = 2500;
 
-const bulletMaterial = new MeshBasicMaterial({
+const bulletGeometry = new BoxGeometry(0.05, 0.05, 0.5);
+const bulletMaterialBlue = new MeshBasicMaterial({
+  color: "#38bdf8",
+  toneMapped: false,
+});
+bulletMaterialBlue.color.multiplyScalar(22);
+
+const bulletMaterialRed = new MeshBasicMaterial({
+  color: "#fb7185",
+  toneMapped: false,
+});
+bulletMaterialRed.color.multiplyScalar(22);
+
+const bulletMaterialWater = new MeshBasicMaterial({
+  color: "#22d3ee",
+  toneMapped: false,
+});
+bulletMaterialWater.color.multiplyScalar(10);
+
+const bulletMaterialDefault = new MeshBasicMaterial({
   color: "hotpink",
   toneMapped: false,
 });
+bulletMaterialDefault.color.multiplyScalar(28);
 
-bulletMaterial.color.multiplyScalar(42);
-
-export const Bullet = ({ player, angle, position, onHit }) => {
+export const Bullet = ({
+  id,
+  player,
+  team,
+  damage = 10,
+  isWater = false,
+  speed = DEFAULT_BULLET_SPEED,
+  lifetimeMs = DEFAULT_BULLET_LIFETIME_MS,
+  bulletScale = 1,
+  angle,
+  position,
+  isLocalHost,
+  onHit,
+  onExpire,
+}) => {
   const rigidbody = useRef();
+  const hasHitRef = useRef(false);
+
+  const material = isWater
+    ? bulletMaterialWater
+    : team === "blue"
+      ? bulletMaterialBlue
+      : team === "red"
+        ? bulletMaterialRed
+        : bulletMaterialDefault;
 
   useEffect(() => {
-    const audio = new Audio("/audios/rifle.mp3");
-    
-    audio.play();
+    playSound("/audios/rifle.mp3", 0.3);
 
-    const velocity = {
-      x: Math.sin(angle) * BULLET_SPEED,
-      y: 0,
-      z: Math.cos(angle) * BULLET_SPEED,
-    };
+    if (rigidbody.current) {
+      rigidbody.current.setLinvel(
+        {
+          x: Math.sin(angle) * speed,
+          y: 0,
+          z: Math.cos(angle) * speed,
+        },
+        true
+      );
+    }
 
-    rigidbody.current.setLinvel(velocity, true);
+    const timer = setTimeout(() => {
+      if (!hasHitRef.current && isLocalHost) {
+        hasHitRef.current = true;
+        onExpire?.(id);
+      }
+    }, lifetimeMs);
+
+    return () => clearTimeout(timer);
   }, []);
 
   return (
@@ -44,21 +95,35 @@ export const Bullet = ({ player, angle, position, onHit }) => {
           ref={rigidbody}
           gravityScale={0}
           onIntersectionEnter={(e) => {
-            if (isHost() && e.other.rigidBody.userData?.type !== "bullet") {
-              rigidbody.current.setEnabled(false);
-              onHit(vec3(rigidbody.current.translation()));
+            if (hasHitRef.current || !isLocalHost || !rigidbody.current) return;
+            const otherData = e.other.rigidBody?.userData;
+            if (
+              otherData?.type === "bullet" ||
+              otherData?.player === player ||
+              (team && otherData?.team === team)
+            ) {
+              return;
             }
+            hasHitRef.current = true;
+            const hitPos = vec3(rigidbody.current.translation());
+            rigidbody.current.setEnabled(false);
+            onHit(hitPos);
           }}
           sensor
           userData={{
             type: "bullet",
             player,
-            damage: 10,
+            team,
+            damage,
+            isWater,
           }}
         >
-          <mesh position-z={0.25} material={bulletMaterial} castShadow>
-            <boxGeometry args={[0.05, 0.05, 0.5]} />
-          </mesh>
+          <mesh
+            position-z={0.25}
+            geometry={bulletGeometry}
+            material={material}
+            scale={bulletScale}
+          />
         </RigidBody>
       </group>
     </group>
