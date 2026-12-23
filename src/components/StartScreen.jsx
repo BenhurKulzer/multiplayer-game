@@ -22,6 +22,7 @@ export const StartScreen = ({
   roomFullMessage = "",
   onStart,
   isStarting = false,
+  isTouch = false,
 }) => {
   const effectiveMaxBots = Math.min(MAX_BOTS, maxBots);
   const decrement = () => onBotCountChange(Math.max(MIN_BOTS, botCount - 1));
@@ -31,184 +32,196 @@ export const StartScreen = ({
   const displayName = profile.name.trim() || "Jogador";
 
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4">
+    <div
+      className="scrollable-overlay fixed inset-0 z-30 flex items-center justify-center bg-black/55 backdrop-blur-sm"
+      style={{
+        paddingTop: "max(0.75rem, env(safe-area-inset-top))",
+        paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))",
+        paddingLeft: "max(0.75rem, env(safe-area-inset-left))",
+        paddingRight: "max(0.75rem, env(safe-area-inset-right))",
+      }}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault();
           onStart();
         }}
-        className="w-full max-w-sm rounded-2xl border border-white/15 bg-zinc-900/92 p-6 text-white shadow-2xl"
+        className="my-auto w-full max-w-sm rounded-2xl border border-white/15 bg-zinc-900/92 p-4 text-white shadow-2xl sm:p-5 [@media(orientation:landscape)_and_(max-height:520px)]:max-w-xl [@media(orientation:landscape)_and_(max-height:520px)]:p-3.5"
       >
-        <div className="mb-5 text-center">
-          <h1 className="text-3xl font-extrabold tracking-tight">War Room</h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Escolha seu nome, ícone e bots para entrar na arena
+        <div className="mb-3 text-center [@media(orientation:landscape)_and_(max-height:520px)]:mb-2">
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl [@media(orientation:landscape)_and_(max-height:520px)]:text-xl">
+            War Room
+          </h1>
+          <p className="mt-0.5 text-xs text-zinc-400">
+            Configure seu personagem e entre na arena
           </p>
         </div>
 
-        {/* Profile preview + username */}
-        <div className="mb-4 rounded-xl border border-white/10 bg-zinc-800/70 p-4">
-          <div className="mb-3 flex items-center gap-3">
-            <div
-              className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-3 bg-zinc-950 text-2xl shadow-inner"
-              style={{ borderColor: profile.color }}
-            >
-              {profile.icon}
-            </div>
-            <div className="min-w-0 flex-1">
-              <label
-                htmlFor="player-name"
-                className="mb-1 block text-xs font-medium text-zinc-400"
+        <div className="grid grid-cols-1 gap-3 [@media(orientation:landscape)_and_(max-height:520px)]:grid-cols-2 [@media(orientation:landscape)_and_(max-height:520px)]:gap-2.5">
+          {/* Profile preview + username */}
+          <div className="rounded-xl border border-white/10 bg-zinc-800/70 p-3">
+            <div className="mb-2.5 flex items-center gap-2.5">
+              <div
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 bg-zinc-950 text-xl shadow-inner sm:h-12 sm:w-12"
+                style={{ borderColor: profile.color }}
               >
-                Seu nome
+                {profile.icon}
+              </div>
+              <div className="min-w-0 flex-1">
+                <label
+                  htmlFor="player-name"
+                  className="mb-0.5 block text-[11px] font-medium text-zinc-400"
+                >
+                  Seu nome
+                </label>
+                <input
+                  id="player-name"
+                  type="text"
+                  maxLength={16}
+                  value={profile.name}
+                  onChange={(e) =>
+                    onProfileChange({ ...profile, name: e.target.value })
+                  }
+                  placeholder={displayName}
+                  disabled={isStarting}
+                  className="w-full rounded-lg border border-white/15 bg-zinc-900 px-2.5 py-1.5 text-sm font-semibold text-white outline-none placeholder:text-zinc-500 focus:border-cyan-400"
+                />
+              </div>
+            </div>
+
+            <div className="mb-2.5">
+              <span className="mb-1 block text-[11px] font-medium text-zinc-400">
+                Ícone
+              </span>
+              <div className="grid grid-cols-8 gap-1">
+                {AVATAR_ICONS.map((icon) => {
+                  const selected = profile.icon === icon;
+                  return (
+                    <button
+                      key={icon}
+                      type="button"
+                      disabled={isStarting}
+                      onClick={() => onProfileChange({ ...profile, icon })}
+                      className={`flex h-8 items-center justify-center rounded-lg border text-base transition ${
+                        selected
+                          ? "scale-105 border-cyan-400 bg-cyan-500/20"
+                          : "border-white/10 bg-zinc-900/70 hover:bg-zinc-700/70"
+                      }`}
+                    >
+                      {icon}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <span className="mb-1 block text-[11px] font-medium text-zinc-400">
+                Cor
+              </span>
+              <div className="flex items-center gap-2">
+                {PLAYER_COLORS.map((color) => {
+                  const selected = profile.color === color;
+                  return (
+                    <button
+                      key={color}
+                      type="button"
+                      disabled={isStarting}
+                      aria-label={`Cor ${color}`}
+                      onClick={() => onProfileChange({ ...profile, color })}
+                      className={`h-6 w-6 rounded-full border-2 transition ${
+                        selected
+                          ? "scale-110 border-white shadow-md"
+                          : "border-transparent opacity-80 hover:opacity-100"
+                      }`}
+                      style={{ backgroundColor: color }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Right column: Room code + Bots + Start */}
+          <div className="flex flex-col justify-between gap-2.5">
+            <div className="rounded-xl border border-white/10 bg-zinc-800/70 p-2.5">
+              <label
+                htmlFor="room-code"
+                className="mb-1 block text-[11px] font-medium text-zinc-400"
+              >
+                Código da sala (opcional)
               </label>
               <input
-                id="player-name"
+                id="room-code"
                 type="text"
-                maxLength={16}
-                value={profile.name}
+                maxLength={10}
+                value={roomCode}
                 onChange={(e) =>
-                  onProfileChange({ ...profile, name: e.target.value })
+                  onRoomCodeChange(
+                    e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "")
+                  )
                 }
-                placeholder={displayName}
+                placeholder="Nova sala se vazio"
                 disabled={isStarting}
-                className="w-full rounded-lg border border-white/15 bg-zinc-900 px-3 py-2 text-sm font-semibold text-white outline-none placeholder:text-zinc-500 focus:border-cyan-400"
+                className="w-full rounded-lg border border-white/15 bg-zinc-900 px-2.5 py-1.5 font-mono text-sm font-bold uppercase tracking-widest text-cyan-300 outline-none placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-zinc-500 focus:border-cyan-400"
               />
             </div>
-          </div>
 
-          <div className="mb-3">
-            <span className="mb-1.5 block text-xs font-medium text-zinc-400">
-              Ícone
-            </span>
-            <div className="grid grid-cols-8 gap-1.5">
-              {AVATAR_ICONS.map((icon) => {
-                const selected = profile.icon === icon;
-                return (
-                  <button
-                    key={icon}
-                    type="button"
-                    disabled={isStarting}
-                    onClick={() => onProfileChange({ ...profile, icon })}
-                    className={`flex h-9 items-center justify-center rounded-lg border text-lg transition ${
-                      selected
-                        ? "border-cyan-400 bg-cyan-500/20 scale-105"
-                        : "border-white/10 bg-zinc-900/70 hover:bg-zinc-700/70"
-                    }`}
-                  >
-                    {icon}
-                  </button>
-                );
-              })}
+            <div className="rounded-xl border border-white/10 bg-zinc-800/70 p-2.5">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-xs font-medium text-zinc-200">Bots</span>
+                <span className="text-[11px] text-zinc-400">
+                  {MIN_BOTS}–{effectiveMaxBots}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={decrement}
+                  disabled={isStarting || botCount <= MIN_BOTS}
+                  className="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-700 text-lg font-bold text-white transition hover:bg-zinc-600 disabled:cursor-not-allowed disabled:opacity-40"
+                  aria-label="Diminuir bots"
+                >
+                  −
+                </button>
+
+                <span className="flex-1 text-center text-xl font-bold tabular-nums">
+                  {botCount}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={increment}
+                  disabled={isStarting || botCount >= effectiveMaxBots}
+                  className="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-700 text-lg font-bold text-white transition hover:bg-zinc-600 disabled:cursor-not-allowed disabled:opacity-40"
+                  aria-label="Aumentar bots"
+                >
+                  +
+                </button>
+              </div>
             </div>
-          </div>
 
-          <div>
-            <span className="mb-1.5 block text-xs font-medium text-zinc-400">
-              Cor do personagem
-            </span>
-            <div className="flex items-center gap-2">
-              {PLAYER_COLORS.map((color) => {
-                const selected = profile.color === color;
-                return (
-                  <button
-                    key={color}
-                    type="button"
-                    disabled={isStarting}
-                    aria-label={`Cor ${color}`}
-                    onClick={() => onProfileChange({ ...profile, color })}
-                    className={`h-7 w-7 rounded-full border-2 transition ${
-                      selected
-                        ? "scale-110 border-white shadow-md"
-                        : "border-transparent opacity-80 hover:opacity-100"
-                    }`}
-                    style={{ backgroundColor: color }}
-                  />
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Room code (optional) */}
-        <div className="mb-4 rounded-xl border border-white/10 bg-zinc-800/70 p-3">
-          <label
-            htmlFor="room-code"
-            className="mb-1 block text-xs font-medium text-zinc-400"
-          >
-            Código da sala (opcional para entrar com amigos)
-          </label>
-          <input
-            id="room-code"
-            type="text"
-            maxLength={10}
-            value={roomCode}
-            onChange={(e) =>
-              onRoomCodeChange(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))
-            }
-            placeholder="Deixe vazio para criar nova sala"
-            disabled={isStarting}
-            className="w-full rounded-lg border border-white/15 bg-zinc-900 px-3 py-1.5 text-sm font-mono font-bold tracking-widest text-cyan-300 uppercase outline-none placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-zinc-500 focus:border-cyan-400"
-          />
-        </div>
-
-        {/* Bot count */}
-        <div className="mb-4 rounded-xl border border-white/10 bg-zinc-800/70 p-4">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-sm font-medium text-zinc-200">
-              Quantidade de bots
-            </span>
-            <span className="text-xs text-zinc-400">
-              {MIN_BOTS}–{effectiveMaxBots}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={decrement}
-              disabled={isStarting || botCount <= MIN_BOTS}
-              className="flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-700 text-xl font-bold text-white transition hover:bg-zinc-600 disabled:cursor-not-allowed disabled:opacity-40"
-              aria-label="Diminuir bots"
-            >
-              −
-            </button>
-
-            <div className="flex flex-1 flex-col items-center">
-              <span className="text-2xl font-bold tabular-nums">{botCount}</span>
-              <span className="text-xs text-zinc-400">
-                {botCount === 1 ? "bot" : "bots"}
-              </span>
-            </div>
+            {roomFullMessage && (
+              <div className="rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-center text-xs font-semibold text-red-200">
+                {roomFullMessage}
+              </div>
+            )}
 
             <button
-              type="button"
-              onClick={increment}
-              disabled={isStarting || botCount >= effectiveMaxBots}
-              className="flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-700 text-xl font-bold text-white transition hover:bg-zinc-600 disabled:cursor-not-allowed disabled:opacity-40"
-              aria-label="Aumentar bots"
+              type="submit"
+              disabled={isStarting}
+              className="w-full rounded-xl bg-cyan-500 py-2.5 text-sm font-extrabold text-zinc-950 transition hover:bg-cyan-400 active:scale-[0.99] disabled:cursor-wait disabled:opacity-70"
             >
-              +
+              {isStarting ? "Iniciando..." : "Iniciar Partida"}
             </button>
           </div>
         </div>
 
-        {roomFullMessage && (
-          <div className="mb-3 rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-2 text-center text-xs font-semibold text-red-200">
-            {roomFullMessage}
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={isStarting}
-          className="w-full rounded-xl bg-cyan-500 py-3 text-base font-bold text-zinc-950 transition hover:bg-cyan-400 active:scale-[0.99] disabled:cursor-wait disabled:opacity-70"
-        >
-          {isStarting ? "Iniciando..." : "Iniciar Partida"}
-        </button>
-
-        <p className="mt-3 text-center text-xs text-zinc-400">
-          WASD / Setas: mover · Espaço: atirar
+        <p className="mt-2.5 text-center text-[11px] text-zinc-400">
+          {isTouch
+            ? "Toque em Iniciar para abrir em tela cheia"
+            : "WASD / Setas: mover · Espaço: atirar · E: trocar arma"}
         </p>
       </form>
     </div>

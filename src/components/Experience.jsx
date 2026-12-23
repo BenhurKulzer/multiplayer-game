@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Environment } from "@react-three/drei";
+import { useThree } from "@react-three/fiber";
 
 import {
-  Joystick,
   getRoomCode,
   insertCoin,
   isHost,
@@ -56,12 +56,41 @@ const createMemoryState = (id, data, { isBot = false, isLocal = false } = {}) =>
   onQuit: () => () => {},
 });
 
+const ResponsiveCamera = () => {
+  const camera = useThree((s) => s.camera);
+
+  useEffect(() => {
+    const updateCamera = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const isPortraitMobile = vh > vw && vw < 768;
+      const isLandscapeMobile = vw >= vh && vh < 520;
+      const nextFov = isPortraitMobile ? 62 : isLandscapeMobile ? 42 : 35;
+      if (camera.fov !== nextFov) {
+        camera.fov = nextFov;
+        camera.updateProjectionMatrix();
+      }
+    };
+
+    updateCamera();
+    window.addEventListener("resize", updateCamera);
+    window.addEventListener("orientationchange", updateCamera);
+    return () => {
+      window.removeEventListener("resize", updateCamera);
+      window.removeEventListener("orientationchange", updateCamera);
+    };
+  }, [camera]);
+
+  return null;
+};
+
 export const Experience = ({
   downgradedPerformance = false,
   started = false,
   playerProfile,
   initialBotCount = 2,
   requestedRoomCode = "",
+  mobileInputRef,
   onReady,
   onRoomCodeChange,
   onRoomFull,
@@ -393,17 +422,9 @@ export const Experience = ({
       state.setState("ctr-joystick", false);
       state.setState("ctr-angle", 0);
       state.setState("ctr-fire", false);
+      state.setState("mobileInput", null);
 
-      const isTouchDevice =
-        typeof window !== "undefined" &&
-        window.matchMedia?.("(pointer: coarse)").matches;
-      const joystick = isTouchDevice
-        ? new Joystick(state, {
-            type: "angular",
-            buttons: [{ id: "fire", label: "Fire" }],
-            keyboard: false,
-          })
-        : null;
+      const joystick = null;
 
       if (state.id === myPlayer()?.id) {
         const chosen = playerProfileRef.current || {};
@@ -559,6 +580,7 @@ export const Experience = ({
 
   return (
     <>
+      <ResponsiveCamera />
       <Map onObstaclesReady={handleObstaclesReady} />
       {pickups.map((pickup) => (
         <WeaponPickup
@@ -578,6 +600,7 @@ export const Experience = ({
             isLocalHost={effectiveIsHost}
             isLocalMode={localMode}
             joystick={joystick}
+            mobileInputRef={isUserPlayer ? mobileInputRef : undefined}
             entitiesRef={entitiesRef}
             obstaclesRef={obstaclesRef}
             pickupsRef={pickupsRef}

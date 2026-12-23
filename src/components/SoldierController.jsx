@@ -72,6 +72,7 @@ const CAMERA_LOCKED_TOUCH = {
 export const SoldierController = ({
   state,
   joystick,
+  mobileInputRef,
   userPlayer,
   isLocalHost,
   isLocalMode,
@@ -97,6 +98,7 @@ export const SoldierController = ({
   const lastSwapAt = useRef(0);
   const lastNearbyIdRef = useRef(null);
   const swapPressedPrevRef = useRef(false);
+  const lastRemoteSyncRef = useRef("");
   const searchGoalRef = useRef(null);
   const waypointsRef = useRef([]);
   const lastCheckPosRef = useRef({ x: 0, z: 0, at: 0 });
@@ -192,8 +194,24 @@ export const SoldierController = ({
     }
 
     if (controls.current) {
-      const cameraDistanceY = window.innerWidth < 1024 ? 16 : 20;
-      const cameraDistanceZ = window.innerWidth < 1024 ? 12 : 16;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const isPortraitMobile = vh > vw && vw < 768;
+      const isLandscapeMobile = vw >= vh && vh < 520;
+      const cameraDistanceY = isPortraitMobile
+        ? 18
+        : isLandscapeMobile
+          ? 15
+          : vw < 1024
+            ? 17
+            : 20;
+      const cameraDistanceZ = isPortraitMobile
+        ? 13
+        : isLandscapeMobile
+          ? 11.5
+          : vw < 1024
+            ? 13
+            : 16;
       const enableTransition = hasCameraSnappedRef.current;
       hasCameraSnappedRef.current = true;
 
@@ -317,6 +335,14 @@ export const SoldierController = ({
       const kb = userPlayer
         ? getKeyboardInput(pressedKeys.current)
         : { moving: false, angle: null, firing: false };
+
+      const touch = userPlayer
+        ? mobileInputRef?.current
+        : getStat(state, "mobileInput", null);
+      const touchMoving = !!touch?.moving && typeof touch.angle === "number";
+      const touchFiring = !!touch?.firing;
+      const touchSwap = !!touch?.swapRequested;
+
       const joyPressed = !!joystick?.isJoystickPressed();
       const joyAngle = joyPressed ? joystick.angle() : null;
 
@@ -324,15 +350,35 @@ export const SoldierController = ({
         moving = true;
         aimAngle = kb.angle;
         moveAngle = kb.angle;
+      } else if (touchMoving) {
+        moving = true;
+        aimAngle = touch.angle;
+        moveAngle = touch.angle;
       } else if (joyPressed && typeof joyAngle === "number") {
         moving = true;
         aimAngle = joyAngle;
         moveAngle = joyAngle;
       }
 
-      firing = kb.firing || !!joystick?.isPressed("fire");
+      firing = kb.firing || touchFiring || !!joystick?.isPressed("fire");
 
-      // Nearby weapon pickup detection + E key swap for user player
+      // Sync local mobile input for multiplayer guests so host sees touch controls
+      if (userPlayer && !isLocalMode && !isLocalHost) {
+        const quantizedAngle =
+          typeof aimAngle === "number" ? Math.round(aimAngle * 50) / 50 : 0;
+        const syncKey = `${touchMoving ? 1 : 0}:${quantizedAngle}:${touchFiring ? 1 : 0}:${touchSwap ? 1 : 0}`;
+        if (syncKey !== lastRemoteSyncRef.current) {
+          lastRemoteSyncRef.current = syncKey;
+          state.setState("mobileInput", {
+            moving: touchMoving,
+            angle: quantizedAngle,
+            firing: touchFiring,
+            swapRequested: touchSwap,
+          });
+        }
+      }
+
+      // Nearby weapon pickup detection + E key / mobile button swap for user player
       if (userPlayer && pickupsRef?.current) {
         let closest = null;
         let closestDist = PICKUP_RADIUS;
@@ -352,16 +398,45 @@ export const SoldierController = ({
           onNearbyPickupChange?.(closest);
         }
         const swapPressed = pressedKeys.current.has("KeyE");
-        if (
-          swapPressed &&
-          !swapPressedPrevRef.current &&
-          closest &&
-          now - lastSwapAt.current > 350
-        ) {
+        const shouldSwap =
+          (swapPressed && !swapPressedPrevRef.current) || touchSwap;
+        if (touchSwap && mobileInputRef?.current) {
+          mobileInputRef.current.swapRequested = false;
+        }
+        if (shouldSwap && closest && now - lastSwapAt.current > 350) {
           lastSwapAt.current = now;
           onSwapWeapon?.(state.id, closest.id);
         }
         swapPressedPrevRef.current = swapPressed;
+      } else if (
+        !userPlayer &&
+        isLocalHost &&
+        touchSwap &&
+        pickupsRef?.current &&
+        now - lastSwapAt.current > 350
+      ) {
+        let closest = null;
+        let closestDist = PICKUP_RADIUS;
+        for (const pk of pickupsRef.current) {
+          const d = Math.hypot(
+            pk.position.x - currentPos.x,
+            pk.position.z - currentPos.z
+          );
+          if (d < closestDist) {
+            closestDist = d;
+            closest = pk;
+          }
+        }
+        if (closest) {
+          lastSwapAt.current = now;
+          onSwapWeapon?.(state.id, closest.id);
+        }
+        state.setState("mobileInput", {
+          moving: touchMoving,
+          angle: touch?.angle ?? 0,
+          firing: touchFiring,
+          swapRequested: false,
+        });
       }
     }
 

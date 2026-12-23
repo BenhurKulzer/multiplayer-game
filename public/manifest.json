@@ -3,9 +3,11 @@
     "description": "A FPS Game maded with React.",
     "start_url": "/",
     "lang": "pt-BR",
-    "theme_color": "#36C2CE",
-    "display": "standalone",
-    "orientation": "landscape",
+    "theme_color": "#18181b",
+    "background_color": "#18181b",
+    "display": "fullscreen",
+    "display_override": ["fullscreen", "standalone"],
+    "orientation": "any",
     "icons": [
       {
         "src": "images/icon.png"

@@ -7,6 +7,17 @@ import { Physics } from "@react-three/rapier";
 
 import { Experience } from "./components/Experience";
 import { Leaderboard } from "./components/Leaderboard";
+import { MobileControls } from "./components/MobileControls";
+import {
+  AVATAR_ICONS,
+  PLAYER_COLORS,
+  StartScreen,
+} from "./components/StartScreen";
+import {
+  enterFullscreen,
+  isMobileDevice,
+  isTouchCapableDevice,
+} from "./fullscreen";
 import { MAX_ROOM_PLAYERS, getWeaponConfig } from "./gameConfig";
 
 const readRoomCodeFromHash = () => {
@@ -17,11 +28,6 @@ const readRoomCodeFromHash = () => {
     return "";
   }
 };
-import {
-  AVATAR_ICONS,
-  PLAYER_COLORS,
-  StartScreen,
-} from "./components/StartScreen";
 
 const PROFILE_STORAGE_KEY = "war-room-profile";
 
@@ -52,7 +58,7 @@ const loadInitialProfile = () => {
 
 function App() {
   const [downgradedPerformance, setDowngradedPerformance] = useState(false);
-  const [fovSize, setFovSize] = useState(35);
+  const [isTouch, setIsTouch] = useState(isTouchCapableDevice);
   const [profile, setProfile] = useState(loadInitialProfile);
   const [requestedRoomCode, setRequestedRoomCode] = useState(
     readRoomCodeFromHash
@@ -68,27 +74,24 @@ function App() {
   const [nearbyPickup, setNearbyPickup] = useState(null);
   const quoteTimerRef = useRef(null);
   const botActionsRef = useRef({ addBot: () => {}, removeBot: () => {} });
+  const mobileInputRef = useRef({
+    moving: false,
+    angle: null,
+    firing: false,
+    swapRequested: false,
+  });
 
   useEffect(() => {
-    const updateFovBasedOnOrientationAndDeviceType = () => {
-      const isMobile = window.innerWidth < 768;
-      const isPortrait = window.innerHeight > window.innerWidth;
-
-      if (isMobile && isPortrait) {
-        setFovSize(70);
-      } else {
-        setFovSize(35);
+    const onFirstTouch = (e) => {
+      if (e.pointerType === "touch" || e.type === "touchstart") {
+        setIsTouch(true);
       }
     };
-
-    updateFovBasedOnOrientationAndDeviceType();
-    window.addEventListener("resize", updateFovBasedOnOrientationAndDeviceType);
-
+    window.addEventListener("pointerdown", onFirstTouch, { passive: true });
+    window.addEventListener("touchstart", onFirstTouch, { passive: true });
     return () => {
-      window.removeEventListener(
-        "resize",
-        updateFovBasedOnOrientationAndDeviceType
-      );
+      window.removeEventListener("pointerdown", onFirstTouch);
+      window.removeEventListener("touchstart", onFirstTouch);
     };
   }, []);
 
@@ -102,6 +105,9 @@ function App() {
   }, []);
 
   const handleStart = useCallback(() => {
+    if (isMobileDevice()) {
+      enterFullscreen();
+    }
     setRoomFullMessage("");
     setStartRequested(true);
   }, []);
@@ -121,7 +127,7 @@ function App() {
     if (quoteTimerRef.current) clearTimeout(quoteTimerRef.current);
     quoteTimerRef.current = setTimeout(() => {
       setActiveQuote(null);
-    }, 2800);
+    }, 2400);
   }, []);
 
   useEffect(() => {
@@ -152,6 +158,7 @@ function App() {
           roomFullMessage={roomFullMessage}
           onStart={handleStart}
           isStarting={startRequested && !gameReady}
+          isTouch={isTouch}
         />
       )}
 
@@ -161,37 +168,61 @@ function App() {
           botCount={botCount}
           roomCode={activeRoomCode}
           canManageBots={canManageBots}
+          isTouch={isTouch}
           onAddBot={() => botActionsRef.current.addBot()}
           onRemoveBot={() => botActionsRef.current.removeBot()}
         />
       )}
 
+      {/* Minimal current weapon pill */}
       {gameReady && myWeaponCfg && (
-        <div className="pointer-events-none fixed bottom-4 right-4 z-10 rounded-xl border border-white/15 bg-zinc-900/80 px-3.5 py-2 text-right text-white shadow-lg backdrop-blur-sm">
-          <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-400">
-            Arma atual
-          </div>
-          <div className="text-sm font-extrabold">{myWeaponCfg.label}</div>
-          <div className="text-[11px] text-zinc-300">
-            Dano {myWeaponCfg.damage}
-            {myWeaponCfg.pellets > 1 ? ` ×${myWeaponCfg.pellets}` : ""}
-          </div>
+        <div
+          className={`pointer-events-none fixed z-10 flex items-center gap-1.5 rounded-full border border-white/15 bg-zinc-900/70 px-2.5 py-1 text-[11px] font-bold text-white shadow-md backdrop-blur-sm ${
+            isTouch ? "left-2.5" : "bottom-3 right-3"
+          }`}
+          style={
+            isTouch
+              ? {
+                  top: "calc(max(0.5rem, env(safe-area-inset-top)) + 2.35rem)",
+                  left: "max(0.6rem, env(safe-area-inset-left))",
+                }
+              : undefined
+          }
+        >
+          <span>{myWeaponCfg.label}</span>
+          <span className="text-[10px] font-semibold text-zinc-300">
+            {myWeaponCfg.damage}
+            {myWeaponCfg.pellets > 1 ? `×${myWeaponCfg.pellets}` : ""}
+          </span>
         </div>
       )}
 
-      {gameReady && nearbyPickup && (
-        <div className="pointer-events-none fixed bottom-20 left-1/2 z-20 -translate-x-1/2 rounded-lg border border-amber-400/50 bg-zinc-900/90 px-3.5 py-1.5 text-xs font-bold text-amber-200 shadow-lg backdrop-blur-sm">
-          Pressione <span className="rounded bg-amber-400 px-1.5 py-0.5 text-zinc-950">E</span>{" "}
-          para trocar por {getWeaponConfig(nearbyPickup.weapon).label}
+      {/* Desktop-only swap prompt (touch shows contextual swap button) */}
+      {gameReady && !isTouch && nearbyPickup && (
+        <div className="pointer-events-none fixed bottom-12 left-1/2 z-20 -translate-x-1/2 rounded-full border border-amber-400/50 bg-zinc-900/85 px-3 py-1 text-xs font-bold text-amber-200 shadow-lg backdrop-blur-sm">
+          <span className="mr-1 rounded bg-amber-400 px-1.5 py-0.5 text-[10px] text-zinc-950">
+            E
+          </span>
+          {getWeaponConfig(nearbyPickup.weapon).label}
         </div>
       )}
 
+      {/* Minimal quote toast */}
       {gameReady && activeQuote && (
         <div
           key={activeQuote.id}
-          className="pointer-events-none fixed bottom-6 left-1/2 z-20 -translate-x-1/2 rounded-full border border-white/20 bg-zinc-900/85 px-4 py-2 text-sm font-bold text-white shadow-xl backdrop-blur-sm"
+          className={`pointer-events-none fixed left-1/2 z-20 max-w-[82vw] -translate-x-1/2 truncate rounded-full border border-white/15 bg-zinc-900/80 px-3 py-1 text-xs font-bold text-white shadow-lg backdrop-blur-sm ${
+            isTouch ? "" : "bottom-4"
+          }`}
+          style={
+            isTouch
+              ? {
+                  top: "calc(max(0.5rem, env(safe-area-inset-top)) + 4.3rem)",
+                }
+              : undefined
+          }
         >
-          <span className="mr-1.5">
+          <span className="mr-1">
             {activeQuote.event === "kill"
               ? "🔥"
               : activeQuote.event === "dead"
@@ -202,11 +233,19 @@ function App() {
         </div>
       )}
 
+      {gameReady && isTouch && (
+        <MobileControls
+          inputRef={mobileInputRef}
+          nearbyPickup={nearbyPickup}
+        />
+      )}
+
       <Canvas
         shadows
-        camera={{ position: [0, 22, 18], fov: fovSize, near: 1 }}
+        camera={{ position: [0, 22, 18], fov: 35, near: 1 }}
         dpr={[1, 1.25]}
         gl={{ antialias: true, powerPreference: "high-performance" }}
+        resize={{ scroll: false, debounce: { resize: 50 } }}
       >
         <color attach="background" args={["#242424"]} />
 
@@ -220,6 +259,7 @@ function App() {
               playerProfile={profile}
               initialBotCount={initialBotCount}
               requestedRoomCode={requestedRoomCode}
+              mobileInputRef={mobileInputRef}
               onReady={handleReady}
               onRoomCodeChange={setActiveRoomCode}
               onRoomFull={handleRoomFull}
