@@ -343,6 +343,10 @@ export const Experience = ({
         skipLobby: true,
         maxPlayersPerRoom: MAX_ROOM_PLAYERS,
       };
+      const gameId = import.meta.env.VITE_PLAYROOM_GAME_ID?.trim();
+      if (gameId) {
+        coinOptions.gameId = gameId;
+      }
       const cleanCode = requestedRoomCode?.trim().toUpperCase();
       if (cleanCode) {
         coinOptions.roomCode = cleanCode;

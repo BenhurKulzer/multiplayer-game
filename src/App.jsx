@@ -203,6 +203,44 @@ function App() {
     };
   }, [handleRoomExpired]);
 
+  // Detect PlayroomKit's injected DOM overlay ("Quota exceeded / You have reached your daily usage limit.")
+  useEffect(() => {
+    if (roomExpired) return;
+
+    const checkBodyForQuotaOverlay = () => {
+      const rootEl = document.getElementById("root");
+      for (const node of document.body.children) {
+        if (node === rootEl) continue;
+        const text = (node.textContent || "").toLowerCase();
+        if (
+          text.includes("quota exceeded") ||
+          text.includes("daily usage limit") ||
+          text.includes("reached your daily")
+        ) {
+          node.style.display = "none";
+          handleRoomExpired();
+          return true;
+        }
+      }
+      return false;
+    };
+
+    if (checkBodyForQuotaOverlay()) return;
+
+    const observer = new MutationObserver(() => {
+      if (checkBodyForQuotaOverlay()) {
+        observer.disconnect();
+      }
+    });
+
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+    });
+
+    return () => observer.disconnect();
+  }, [roomExpired, handleRoomExpired]);
+
   const handleReady = useCallback(() => {
     setGameReady(true);
   }, []);
@@ -248,14 +286,14 @@ function App() {
       )}
 
       {roomExpired && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[999999] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
           <div className="w-full max-w-xs rounded-2xl border border-amber-400/40 bg-zinc-900/95 p-5 text-center text-white shadow-2xl">
             <div className="mb-2 text-3xl">⏳</div>
             <h2 className="text-lg font-extrabold tracking-tight text-amber-300">
               Sala expirada
             </h2>
             <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
-              A cota desta sala foi excedida ou ela expirou. Clique abaixo para iniciar uma nova sala.
+              O limite diário ou a cota desta sala foi atingida. Clique abaixo para iniciar uma nova sala.
             </p>
             <button
               type="button"
