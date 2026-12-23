@@ -159,6 +159,7 @@ export const Experience = ({
   const botsInitializedRef = useRef(false);
   const botCounterRef = useRef(0);
   const startedRef = useRef(false);
+  const cancelledRef = useRef(false);
   const localModeRef = useRef(false);
   const roleRef = useRef("host");
   const myPlayerIdRef = useRef("local-player");
@@ -210,7 +211,7 @@ export const Experience = ({
       players.map(({ state }) => {
         const profile = getProfileInfo(state);
         const bot = isBotPlayer(state);
-        const isMe = !bot && (state.isLocal || state.id === currentMyId);
+        const isMe = !bot && state.id === currentMyId;
         const team = getStat(state, "team", "blue");
         const weapon = getStat(state, "weapon", "AK");
         return {
@@ -535,6 +536,10 @@ export const Experience = ({
           },
         });
 
+        if (cancelledRef.current) {
+          guestSession.destroy();
+          return;
+        }
         sessionRef.current = guestSession;
         setRole("guest");
         roleRef.current = "guest";
@@ -655,6 +660,10 @@ export const Experience = ({
         },
       });
 
+      if (cancelledRef.current) {
+        hostSession.destroy();
+        return;
+      }
       sessionRef.current = hostSession;
       setRole("host");
       roleRef.current = "host";
@@ -707,7 +716,9 @@ export const Experience = ({
   }, [started, localMode, role]);
 
   useEffect(() => {
+    cancelledRef.current = false;
     return () => {
+      cancelledRef.current = true;
       if (sessionRef.current) {
         sessionRef.current.destroy();
         sessionRef.current = null;
@@ -802,8 +813,7 @@ export const Experience = ({
         />
       ))}
       {players.map(({ state, joystick }) => {
-        const isUserPlayer =
-          !isBotPlayer(state) && (state.isLocal || state.id === myPlayerId);
+        const isUserPlayer = !isBotPlayer(state) && state.id === myPlayerId;
         return (
           <SoldierController
             key={state.id}

@@ -10,6 +10,21 @@ const DEFAULT_ICE_SERVERS = [
   { urls: "stun:stun1.l.google.com:19302" },
 ];
 
+const CLIENT_ID_STORAGE_KEY = "war-room-tab-client-id";
+
+export const getTabClientId = () => {
+  try {
+    let id = sessionStorage.getItem(CLIENT_ID_STORAGE_KEY);
+    if (!id) {
+      id = `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      sessionStorage.setItem(CLIENT_ID_STORAGE_KEY, id);
+    }
+    return id;
+  } catch {
+    return `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+};
+
 export const generateRoomCode = () => {
   let code = "";
   for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
@@ -115,12 +130,18 @@ export const createHostSession = async ({
   const peerId = roomCodeToPeerId(cleanCode);
   const { peer } = await createPeerWithTimeout(peerId, getPeerOptions());
   const connections = new Map();
+  const clientIdToGuestId = new Map();
   let destroyed = false;
 
   const removeConnection = (guestId) => {
     const conn = connections.get(guestId);
     if (!conn) return;
     connections.delete(guestId);
+    for (const [cid, gid] of clientIdToGuestId.entries()) {
+      if (gid === guestId) {
+        clientIdToGuestId.delete(cid);
+      }
+    }
     onGuestLeave?.(guestId);
   };
 
@@ -137,8 +158,33 @@ export const createHostSession = async ({
       if (destroyed || !data || typeof data !== "object") return;
       if (!joined && data.type === "hello") {
         joined = true;
+        const clientId = typeof data.clientId === "string" ? data.clientId : "";
+        if (clientId && clientIdToGuestId.has(clientId)) {
+          const prevGuestId = clientIdToGuestId.get(clientId);
+          if (prevGuestId && prevGuestId !== guestId) {
+            const prevConn = connections.get(prevGuestId);
+            removeConnection(prevGuestId);
+            try {
+              prevConn?.close();
+            } catch {
+              // ignore close errors
+            }
+          }
+        }
+        if (clientId) {
+          clientIdToGuestId.set(clientId, guestId);
+        }
         connections.set(guestId, conn);
         onGuestJoin?.(guestId, data.profile || {}, conn);
+        return;
+      }
+      if (joined && data.type === "bye") {
+        removeConnection(guestId);
+        try {
+          conn.close();
+        } catch {
+          // ignore close errors
+        }
         return;
       }
       if (joined) {
@@ -169,6 +215,25 @@ export const createHostSession = async ({
     console.warn("PeerJS host error:", err);
     onError?.(err);
   });
+
+  const handleHostUnload = () => {
+    if (destroyed) return;
+    destroyed = true;
+    for (const conn of connections.values()) {
+      try {
+        conn.close();
+      } catch {
+        // ignore
+      }
+    }
+    try {
+      peer.destroy();
+    } catch {
+      // ignore
+    }
+  };
+  window.addEventListener("beforeunload", handleHostUnload);
+  window.addEventListener("pagehide", handleHostUnload);
 
   return {
     role: "host",
@@ -215,6 +280,8 @@ export const createHostSession = async ({
     },
     destroy() {
       destroyed = true;
+      window.removeEventListener("beforeunload", handleHostUnload);
+      window.removeEventListener("pagehide", handleHostUnload);
       for (const conn of connections.values()) {
         try {
           conn.close();
@@ -349,7 +416,30 @@ export const createGuestSession = async ({
   });
 
   onPeerReady?.(peerId);
-  conn.send({ type: "hello", profile });
+  conn.send({ type: "hello", profile, clientId: getTabClientId() });
+
+  const handlePageUnload = () => {
+    if (destroyed) return;
+    try {
+      if (conn.open) {
+        conn.send({ type: "bye" });
+      }
+    } catch {
+      // ignore unload send errors
+    }
+    try {
+      conn.close();
+    } catch {
+      // ignore
+    }
+    try {
+      peer.destroy();
+    } catch {
+      // ignore
+    }
+  };
+  window.addEventListener("beforeunload", handlePageUnload);
+  window.addEventListener("pagehide", handlePageUnload);
 
   return {
     role: "guest",
@@ -367,6 +457,15 @@ export const createGuestSession = async ({
     },
     destroy() {
       destroyed = true;
+      window.removeEventListener("beforeunload", handlePageUnload);
+      window.removeEventListener("pagehide", handlePageUnload);
+      try {
+        if (conn.open) {
+          conn.send({ type: "bye" });
+        }
+      } catch {
+        // ignore send errors
+      }
       try {
         conn.close();
       } catch {
