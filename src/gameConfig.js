@@ -251,3 +251,33 @@ export const pickBalancedTeam = (teams = []) => {
   if (red < blue) return "red";
   return Math.random() < 0.5 ? "blue" : "red";
 };
+
+export const FUNNY_RANDOM_NAMES = [
+  "Zé Ruela",
+  "Mira de Vesgo",
+  "Mão de Alface",
+  "Noob Supremo",
+  "Tiro no Pé",
+  "Cone de Guerra",
+  "Rei do Respawn",
+  "Freguês Nato",
+  "Alvo Móvel",
+  "Perna de Pau",
+  "Bucha de Canhão",
+  "Lenda da Moita",
+  "Pato do Lobby",
+  "Jênio Tático",
+  "Rambo de Papel",
+  "Cagão Tático",
+  "Bala Perdida",
+  "Pombo Sem Asa",
+  "Cego do AK",
+  "Camper de Sofá",
+  "Mancada Pura",
+  "Soldado Lento",
+  "Gado de Lobby",
+  "Zé da Manca",
+];
+
+export const pickRandomFunnyName = () =>
+  FUNNY_RANDOM_NAMES[Math.floor(Math.random() * FUNNY_RANDOM_NAMES.length)];

@@ -4,22 +4,17 @@ import { Environment } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
 
 import {
-  getRoomCode,
-  insertCoin,
-  isHost,
-  myPlayer,
-  onPlayerJoin,
-  useIsHost,
-  useMultiplayerState,
-} from "playroomkit";
-
-import {
   MAX_ROOM_PLAYERS,
   getTeamColor,
-  getWeaponConfig,
   pickBalancedTeam,
+  pickRandomFunnyName,
   pickRandomWeapon,
 } from "../gameConfig";
+import {
+  createGuestSession,
+  createHostSession,
+  generateRoomCode,
+} from "../network";
 import { getProfileInfo, getStat, isBotPlayer, playSound } from "../playerUtils";
 import { triggerSmzinhoQuote } from "../smzinho";
 import { Bullet } from "./Bullet";
@@ -39,24 +34,17 @@ const DEFAULT_PICKUP_POSITIONS = [
 ];
 
 const BOT_COLORS = ["#e74c3c", "#3498db", "#2ecc71", "#f39c12", "#9b59b6"];
-const CONNECT_TIMEOUT_MS = 4000;
-const PLAYER_JOIN_TIMEOUT_MS = 3000;
 const MAX_ACTIVE_BULLETS = 28;
 const MAX_ACTIVE_HITS = 12;
 const NETWORK_SYNC_INTERVAL_MS = 50;
 
-export const isRoomExpiredError = (value) => {
-  const msg = String(value?.message || value?.reason || value || "").toLowerCase();
-  return (
-    msg.includes("quota") ||
-    msg.includes("no-game-id") ||
-    msg.includes("no game id") ||
-    msg.includes("room expired") ||
-    msg.includes("expired")
-  );
-};
+export const isRoomExpiredError = () => false;
 
-const createMemoryState = (id, data, { isBot = false, isLocal = false } = {}) => ({
+const createMemoryState = (
+  id,
+  data,
+  { isBot = false, isLocal = false, onStateChange } = {}
+) => ({
   id,
   isBot,
   isLocal,
@@ -65,8 +53,25 @@ const createMemoryState = (id, data, { isBot = false, isLocal = false } = {}) =>
   getState: (key) => data[key],
   setState: (key, value) => {
     data[key] = value;
+    onStateChange?.(key, value);
   },
   onQuit: () => () => {},
+});
+
+const serializePlayer = ({ state }) => ({
+  id: state.id,
+  isBot: isBotPlayer(state),
+  health: getStat(state, "health", 100),
+  deaths: getStat(state, "deaths", 0),
+  kills: getStat(state, "kills", 0),
+  dead: !!getStat(state, "dead", false),
+  pos: getStat(state, "pos", null),
+  rotY: getStat(state, "rotY", 0),
+  anim: getStat(state, "anim", "Idle"),
+  team: getStat(state, "team", "blue"),
+  weapon: getStat(state, "weapon", "AK"),
+  profile: getStat(state, "profile", null),
+  customProfile: getStat(state, "customProfile", null),
 });
 
 const ResponsiveCamera = () => {
@@ -107,7 +112,6 @@ export const Experience = ({
   onReady,
   onRoomCodeChange,
   onRoomFull,
-  onRoomExpired,
   onPlayersChange,
   onCanManageBotsChange,
   onQuote,
@@ -126,31 +130,35 @@ export const Experience = ({
   );
   const [statsVersion, setStatsVersion] = useState(0);
   const [localMode, setLocalMode] = useState(false);
+  const [role, setRole] = useState("host"); // "host" | "guest"
+  const [myPlayerId, setMyPlayerId] = useState("local-player");
 
+  const sessionRef = useRef(null);
   const playersRef = useRef([]);
   const pickupsRef = useRef([]);
+  const bulletsRef = useRef([]);
+  const hitsRef = useRef([]);
   const entitiesRef = useRef({});
   const obstaclesRef = useRef([]);
   const botsInitializedRef = useRef(false);
   const botCounterRef = useRef(0);
   const startedRef = useRef(false);
   const localModeRef = useRef(false);
+  const roleRef = useRef("host");
+  const myPlayerIdRef = useRef("local-player");
   const hitBulletIdsRef = useRef(new Set());
-  const bulletSyncTimerRef = useRef(null);
-  const hitSyncTimerRef = useRef(null);
-  const latestBulletsRef = useRef([]);
-  const latestHitsRef = useRef([]);
-  const cleanupJoinRef = useRef(null);
-  const joinFallbackTimerRef = useRef(null);
   const readyCalledRef = useRef(false);
 
-  const playroomHost = useIsHost();
-  const effectiveIsHost = localMode || playroomHost;
+  const effectiveIsHost = localMode || role === "host";
   const playerProfileRef = useRef(playerProfile);
   playerProfileRef.current = playerProfile;
   playersRef.current = players;
   pickupsRef.current = pickups;
+  bulletsRef.current = bullets;
+  hitsRef.current = hits;
   localModeRef.current = localMode;
+  roleRef.current = role;
+  myPlayerIdRef.current = myPlayerId;
 
   const markReady = useCallback(() => {
     if (readyCalledRef.current) return;
@@ -162,13 +170,23 @@ export const Experience = ({
     setStatsVersion((v) => v + 1);
   }, []);
 
+  const buildLocalProfile = useCallback(() => {
+    const chosen = playerProfileRef.current || {};
+    return {
+      name: chosen.name?.trim() || pickRandomFunnyName(),
+      color: chosen.color || "#06b6d4",
+      icon: chosen.icon || "🪖",
+      photo: "",
+    };
+  }, []);
+
   useEffect(() => {
     onCanManageBotsChange?.(started && effectiveIsHost);
   }, [started, effectiveIsHost, onCanManageBotsChange]);
 
   useEffect(() => {
     if (!onPlayersChange) return;
-    const currentMyId = localMode ? "local-player" : myPlayer()?.id;
+    const currentMyId = myPlayerId;
     onPlayersChange(
       players.map(({ state }) => {
         const profile = getProfileInfo(state);
@@ -191,7 +209,7 @@ export const Experience = ({
         };
       })
     );
-  }, [players, statsVersion, localMode, onPlayersChange]);
+  }, [players, statsVersion, myPlayerId, onPlayersChange]);
 
   const makeBotEntry = useCallback(
     (extraTeams = []) => {
@@ -209,6 +227,8 @@ export const Experience = ({
         kills: 0,
         dead: false,
         pos: null,
+        rotY: 0,
+        anim: "Idle",
         team,
         weapon,
         profile: {
@@ -217,20 +237,21 @@ export const Experience = ({
           photo: "",
         },
       };
-      const botState = createMemoryState(`bot-${index}`, data, { isBot: true });
-      const origSetState = botState.setState;
-      botState.setState = (key, value) => {
-        origSetState(key, value);
-        if (key !== "pos") bumpStats();
-      };
+      const botState = createMemoryState(`bot-${index}`, data, {
+        isBot: true,
+        onStateChange: (key) => {
+          if (key !== "pos" && key !== "rotY" && key !== "anim") {
+            bumpStats();
+          }
+        },
+      });
       return { state: botState, joystick: null };
     },
     [bumpStats]
   );
 
-  // shortcut: bots live on host only; sync snapshots via useMultiplayerState for multiplayer guests
   const addBot = useCallback(() => {
-    if (!localModeRef.current && !isHost()) return;
+    if (!localModeRef.current && roleRef.current !== "host") return;
     if (playersRef.current.length >= MAX_ROOM_PLAYERS) return;
     const newBot = makeBotEntry();
     setPlayers((prev) => {
@@ -241,7 +262,7 @@ export const Experience = ({
   }, [makeBotEntry]);
 
   const removeBot = useCallback(() => {
-    if (!localModeRef.current && !isHost()) return;
+    if (!localModeRef.current && roleRef.current !== "host") return;
     setPlayers((prev) => {
       const lastBotIndex = [...prev]
         .reverse()
@@ -288,208 +309,323 @@ export const Experience = ({
     }
   }, [started, effectiveIsHost, players.length, initialBotCount, makeBotEntry]);
 
+  const ensureLocalHostPlayer = useCallback(
+    (playerId = "local-player") => {
+      const resolvedProfile = buildLocalProfile();
+      setMyPlayerId(playerId);
+      myPlayerIdRef.current = playerId;
+
+      setPlayers((prev) => {
+        if (prev.some((p) => p.state.id === playerId)) return prev;
+        const existingTeams = prev.map((p) => getStat(p.state, "team", "blue"));
+        const team = pickBalancedTeam(existingTeams);
+        const weapon = pickRandomWeapon();
+        const data = {
+          health: 100,
+          deaths: 0,
+          kills: 0,
+          dead: false,
+          pos: null,
+          rotY: 0,
+          anim: "Idle",
+          team,
+          weapon,
+          profile: resolvedProfile,
+          customProfile: resolvedProfile,
+        };
+        const localPlayer = createMemoryState(playerId, data, {
+          isLocal: true,
+          onStateChange: (key) => {
+            if (key !== "pos" && key !== "rotY" && key !== "anim") {
+              bumpStats();
+            }
+          },
+        });
+        return [{ state: localPlayer, joystick: null }, ...prev];
+      });
+    },
+    [buildLocalProfile, bumpStats]
+  );
+
   const startLocalFallback = useCallback(() => {
-    if (typeof cleanupJoinRef.current === "function") {
-      cleanupJoinRef.current();
-      cleanupJoinRef.current = null;
-    }
-    if (joinFallbackTimerRef.current) {
-      clearTimeout(joinFallbackTimerRef.current);
-      joinFallbackTimerRef.current = null;
+    if (sessionRef.current) {
+      sessionRef.current.destroy();
+      sessionRef.current = null;
     }
     setLocalMode(true);
     localModeRef.current = true;
-    const chosen = playerProfileRef.current || {};
-    const resolvedProfile = {
-      name: chosen.name?.trim() || "Jogador",
-      color: chosen.color || "#06b6d4",
-      icon: chosen.icon || "🪖",
-      photo: "",
-    };
-    const existingTeams = playersRef.current.map((p) =>
-      getStat(p.state, "team", "blue")
-    );
-    const team = pickBalancedTeam(existingTeams);
-    const weapon = pickRandomWeapon();
-    const data = {
-      health: 100,
-      deaths: 0,
-      kills: 0,
-      dead: false,
-      pos: null,
-      team,
-      weapon,
-      profile: resolvedProfile,
-      customProfile: resolvedProfile,
-    };
-    const localPlayer = createMemoryState("local-player", data, {
-      isLocal: true,
-    });
-    const origSetState = localPlayer.setState;
-    localPlayer.setState = (key, value) => {
-      origSetState(key, value);
-      if (key !== "pos") bumpStats();
-    };
-    setPlayers((prev) => {
-      if (prev.some((p) => !isBotPlayer(p.state))) return prev;
-      return [{ state: localPlayer, joystick: null }, ...prev];
-    });
+    setRole("host");
+    roleRef.current = "host";
+    ensureLocalHostPlayer("local-player");
     markReady();
-  }, [bumpStats, markReady]);
+  }, [ensureLocalHostPlayer, markReady]);
+
+  const applyGuestSnapshot = useCallback(
+    (snapshot) => {
+      if (!snapshot) return;
+
+      if (Array.isArray(snapshot.players)) {
+        const incomingIds = new Set(snapshot.players.map((p) => p.id));
+        const existingById = new globalThis.Map(
+          playersRef.current.map((entry) => [entry.state.id, entry])
+        );
+        let listChanged = incomingIds.size !== playersRef.current.length;
+
+        const nextPlayers = snapshot.players.map((snapPlayer) => {
+          const isMe = snapPlayer.id === myPlayerIdRef.current;
+          const existing = existingById.get(snapPlayer.id);
+          if (existing) {
+            const data = existing.state.state;
+            existing.state.isLocal = isMe;
+            data.health = snapPlayer.health;
+            data.deaths = snapPlayer.deaths;
+            data.kills = snapPlayer.kills;
+            data.dead = snapPlayer.dead;
+            data.pos = snapPlayer.pos;
+            data.rotY = snapPlayer.rotY;
+            data.anim = snapPlayer.anim;
+            data.team = snapPlayer.team;
+            data.weapon = snapPlayer.weapon;
+            data.profile = snapPlayer.profile;
+            data.customProfile = snapPlayer.customProfile;
+            return existing;
+          }
+
+          listChanged = true;
+          const playerId = snapPlayer.id;
+          const playerState = createMemoryState(
+            playerId,
+            {
+              health: snapPlayer.health ?? 100,
+              deaths: snapPlayer.deaths ?? 0,
+              kills: snapPlayer.kills ?? 0,
+              dead: !!snapPlayer.dead,
+              pos: snapPlayer.pos ?? null,
+              rotY: snapPlayer.rotY ?? 0,
+              anim: snapPlayer.anim ?? "Idle",
+              team: snapPlayer.team ?? "blue",
+              weapon: snapPlayer.weapon ?? "AK",
+              profile: snapPlayer.profile ?? null,
+              customProfile: snapPlayer.customProfile ?? null,
+              mobileInput: null,
+            },
+            {
+              isBot: !!snapPlayer.isBot,
+              isLocal: isMe,
+              onStateChange: (key, value) => {
+                if (
+                  key === "mobileInput" &&
+                  playerId === myPlayerIdRef.current
+                ) {
+                  sessionRef.current?.sendInput(value);
+                }
+              },
+            }
+          );
+          return { state: playerState, joystick: null };
+        });
+
+        for (const oldEntry of playersRef.current) {
+          if (!incomingIds.has(oldEntry.state.id)) {
+            delete entitiesRef.current[oldEntry.state.id];
+          }
+        }
+
+        if (listChanged) {
+          setPlayers(nextPlayers);
+        }
+        bumpStats();
+      }
+
+      if (Array.isArray(snapshot.bullets)) {
+        setBullets(snapshot.bullets);
+      }
+      if (Array.isArray(snapshot.hits)) {
+        setHits(snapshot.hits);
+      }
+      if (Array.isArray(snapshot.pickups)) {
+        setPickups(snapshot.pickups);
+      }
+    },
+    [bumpStats]
+  );
 
   const startMatch = useCallback(async () => {
-    try {
-      const coinOptions = {
-        skipLobby: true,
-        maxPlayersPerRoom: MAX_ROOM_PLAYERS,
-      };
-      const gameId = import.meta.env.VITE_PLAYROOM_GAME_ID?.trim();
-      if (gameId) {
-        coinOptions.gameId = gameId;
-      }
-      const cleanCode = requestedRoomCode?.trim().toUpperCase();
-      if (cleanCode) {
-        coinOptions.roomCode = cleanCode;
-      }
+    const cleanCode = requestedRoomCode?.trim().toUpperCase();
 
-      await Promise.race([
-        insertCoin(coinOptions),
-        new Promise((_, reject) =>
-          setTimeout(
-            () => reject(new Error("Playroom connection timeout")),
-            CONNECT_TIMEOUT_MS
-          )
-        ),
-      ]);
-    } catch (err) {
-      const msg = String(err?.message || err || "");
-      if (isRoomExpiredError(msg)) {
-        startedRef.current = false;
-        onRoomExpired?.();
-        return;
-      }
-      if (msg.toLowerCase().includes("limit") || msg.toLowerCase().includes("full")) {
-        startedRef.current = false;
-        onRoomFull?.("Sala cheia! Todos os slots estão ocupados por jogadores.");
-        return;
-      }
-      console.warn(
-        "PlayroomKit indisponível, iniciando em modo local:",
-        msg
-      );
-      startLocalFallback();
-      return;
-    }
-
-    if (localModeRef.current) return;
-
-    const code = getRoomCode();
-    if (code) {
-      onRoomCodeChange?.(code);
-    }
-
-    const unsubscribe = onPlayerJoin((state) => {
-      if (localModeRef.current) return;
-
-      if (joinFallbackTimerRef.current) {
-        clearTimeout(joinFallbackTimerRef.current);
-        joinFallbackTimerRef.current = null;
-      }
-
-      const alreadyJoined = playersRef.current.some(
-        (p) => p.state.id === state.id
-      );
-      if (!alreadyJoined && playersRef.current.length >= MAX_ROOM_PLAYERS) {
-        const botIndex = [...playersRef.current]
-          .reverse()
-          .findIndex((p) => isBotPlayer(p.state));
-        if (botIndex !== -1) {
-          // Replace one bot so the new human player can join
-          const targetIdx = playersRef.current.length - 1 - botIndex;
-          const removedBot = playersRef.current[targetIdx];
-          delete entitiesRef.current[removedBot.state.id];
-          setPlayers((prev) =>
-            prev.filter((p) => p.state.id !== removedBot.state.id)
-          );
-          onQuote?.({
-            id: Date.now() + Math.random(),
-            event: "kill",
-            text: `Bot substituído por novo jogador!`,
-          });
-        } else {
-          // All slots are real humans: inform room full
-          const msg = "Sala cheia! Todos os slots estão ocupados por jogadores.";
-          if (state.id === myPlayer()?.id) {
+    if (cleanCode) {
+      // Join existing WebRTC room as guest
+      try {
+        const guestSession = await createGuestSession({
+          roomCode: cleanCode,
+          profile: buildLocalProfile(),
+          onPeerReady: (peerId) => {
+            setMyPlayerId(peerId);
+            myPlayerIdRef.current = peerId;
+          },
+          onWelcome: (msg) => {
+            if (msg?.yourId) {
+              setMyPlayerId(msg.yourId);
+              myPlayerIdRef.current = msg.yourId;
+            }
+            onRoomCodeChange?.(msg?.roomCode || cleanCode);
+            markReady();
+          },
+          onSnapshot: applyGuestSnapshot,
+          onRoomFull: (msg) => {
+            guestSession.destroy();
+            sessionRef.current = null;
+            startedRef.current = false;
             onRoomFull?.(msg);
-          } else {
+          },
+          onHostDisconnect: () => {
             onQuote?.({
               id: Date.now() + Math.random(),
               event: "dead",
-              text: msg,
+              text: "Host desconectado — modo local ativado.",
             });
-            state.kick?.();
-          }
-          return;
-        }
-      }
-
-      state.setState("health", 100);
-      state.setState("deaths", 0);
-      state.setState("kills", 0);
-      state.setState("dead", false);
-      if (!getStat(state, "team", null)) {
-        const existingTeams = playersRef.current.map((p) =>
-          getStat(p.state, "team", "blue")
-        );
-        state.setState("team", pickBalancedTeam(existingTeams));
-      }
-      if (!getStat(state, "weapon", null)) {
-        state.setState("weapon", pickRandomWeapon());
-      }
-      state.setState("ctr-joystick", false);
-      state.setState("ctr-angle", 0);
-      state.setState("ctr-fire", false);
-      state.setState("mobileInput", null);
-
-      const joystick = null;
-
-      if (state.id === myPlayer()?.id) {
-        const chosen = playerProfileRef.current || {};
-        state.setState("customProfile", {
-          name: chosen.name?.trim() || "Jogador",
-          color: chosen.color || "#06b6d4",
-          icon: chosen.icon || "🪖",
-          photo: "",
+            startLocalFallback();
+          },
         });
-      }
 
-      setPlayers((prev) => {
-        if (prev.some((p) => p.state.id === state.id)) return prev;
-        return [...prev, { state, joystick }];
-      });
-      bumpStats();
-      markReady();
-
-      state.onQuit(() => {
-        delete entitiesRef.current[state.id];
-        setPlayers((prev) => prev.filter((p) => p.state.id !== state.id));
-        bumpStats();
-      });
-    });
-
-    cleanupJoinRef.current = unsubscribe;
-
-    joinFallbackTimerRef.current = setTimeout(() => {
-      if (playersRef.current.filter((p) => !isBotPlayer(p.state)).length === 0) {
+        sessionRef.current = guestSession;
+        setRole("guest");
+        roleRef.current = "guest";
+        setMyPlayerId(guestSession.peerId);
+        myPlayerIdRef.current = guestSession.peerId;
+        onRoomCodeChange?.(cleanCode);
+        markReady();
+        return;
+      } catch (err) {
+        console.warn(
+          "PeerJS WebRTC indisponível para entrar na sala, iniciando em modo local:",
+          err?.message || err
+        );
         startLocalFallback();
+        return;
       }
-    }, PLAYER_JOIN_TIMEOUT_MS);
+    }
+
+    // Create new WebRTC room as host
+    const roomCode = generateRoomCode();
+    try {
+      const hostSession = await createHostSession({
+        roomCode,
+        onGuestJoin: (guestId, guestProfile) => {
+          if (playersRef.current.length >= MAX_ROOM_PLAYERS) {
+            const botIndex = [...playersRef.current]
+              .reverse()
+              .findIndex((p) => isBotPlayer(p.state));
+            if (botIndex !== -1) {
+              const targetIdx = playersRef.current.length - 1 - botIndex;
+              const removedBot = playersRef.current[targetIdx];
+              delete entitiesRef.current[removedBot.state.id];
+              setPlayers((prev) =>
+                prev.filter((p) => p.state.id !== removedBot.state.id)
+              );
+              onQuote?.({
+                id: Date.now() + Math.random(),
+                event: "kill",
+                text: "Bot substituído por novo jogador!",
+              });
+            } else {
+              hostSession.kick(
+                guestId,
+                "Sala cheia! Todos os slots estão ocupados por jogadores."
+              );
+              return;
+            }
+          }
+
+          const existingTeams = playersRef.current.map((p) =>
+            getStat(p.state, "team", "blue")
+          );
+          const team = pickBalancedTeam(existingTeams);
+          const weapon = pickRandomWeapon();
+          const normalizedProfile = {
+            name: guestProfile?.name?.trim() || pickRandomFunnyName(),
+            color: guestProfile?.color || "#38bdf8",
+            icon: guestProfile?.icon || "🪖",
+            photo: "",
+          };
+
+          const guestState = createMemoryState(
+            guestId,
+            {
+              health: 100,
+              deaths: 0,
+              kills: 0,
+              dead: false,
+              pos: null,
+              rotY: 0,
+              anim: "Idle",
+              team,
+              weapon,
+              profile: normalizedProfile,
+              customProfile: normalizedProfile,
+              mobileInput: null,
+            },
+            {
+              onStateChange: (key) => {
+                if (
+                  key !== "pos" &&
+                  key !== "rotY" &&
+                  key !== "anim" &&
+                  key !== "mobileInput"
+                ) {
+                  bumpStats();
+                }
+              },
+            }
+          );
+
+          setPlayers((prev) => {
+            if (prev.some((p) => p.state.id === guestId)) return prev;
+            return [...prev, { state: guestState, joystick: null }];
+          });
+          bumpStats();
+          hostSession.sendTo(guestId, {
+            type: "welcome",
+            yourId: guestId,
+            roomCode,
+          });
+        },
+        onGuestLeave: (guestId) => {
+          delete entitiesRef.current[guestId];
+          setPlayers((prev) => prev.filter((p) => p.state.id !== guestId));
+          bumpStats();
+        },
+        onGuestMessage: (guestId, data) => {
+          if (data.type === "input") {
+            const entry = playersRef.current.find((p) => p.state.id === guestId);
+            if (entry) {
+              entry.state.setState("mobileInput", data.input);
+            }
+          }
+        },
+      });
+
+      sessionRef.current = hostSession;
+      setRole("host");
+      roleRef.current = "host";
+      onRoomCodeChange?.(hostSession.roomCode);
+      ensureLocalHostPlayer(hostSession.peerId);
+      markReady();
+    } catch (err) {
+      console.warn(
+        "PeerJS WebRTC indisponível para criar sala, iniciando em modo local:",
+        err?.message || err
+      );
+      startLocalFallback();
+    }
   }, [
+    applyGuestSnapshot,
+    buildLocalProfile,
     bumpStats,
+    ensureLocalHostPlayer,
     markReady,
     onQuote,
     onRoomCodeChange,
-    onRoomExpired,
     onRoomFull,
     requestedRoomCode,
     startLocalFallback,
@@ -501,28 +637,32 @@ export const Experience = ({
     startMatch();
   }, [started, startMatch]);
 
+  // Host broadcasts full room state snapshot over WebRTC DataChannels
+  useEffect(() => {
+    if (!started || localMode || role !== "host") return;
+    const interval = setInterval(() => {
+      const session = sessionRef.current;
+      if (!session || session.role !== "host") return;
+      session.broadcast({
+        type: "snapshot",
+        players: playersRef.current.map(serializePlayer),
+        bullets: bulletsRef.current,
+        hits: hitsRef.current,
+        pickups: pickupsRef.current,
+      });
+    }, NETWORK_SYNC_INTERVAL_MS);
+
+    return () => clearInterval(interval);
+  }, [started, localMode, role]);
+
   useEffect(() => {
     return () => {
-      if (joinFallbackTimerRef.current) {
-        clearTimeout(joinFallbackTimerRef.current);
-      }
-      if (bulletSyncTimerRef.current) {
-        clearTimeout(bulletSyncTimerRef.current);
-      }
-      if (hitSyncTimerRef.current) {
-        clearTimeout(hitSyncTimerRef.current);
-      }
-      if (typeof cleanupJoinRef.current === "function") {
-        cleanupJoinRef.current();
+      if (sessionRef.current) {
+        sessionRef.current.destroy();
+        sessionRef.current = null;
       }
     };
   }, []);
-
-  const [networkBullets, setNetworkBullets] = useMultiplayerState(
-    "bullets",
-    []
-  );
-  const [networkHits, setNetworkHits] = useMultiplayerState("hits", []);
 
   const onFire = useCallback((bullet) => {
     setBullets((prev) => {
@@ -599,30 +739,6 @@ export const Experience = ({
     [bumpStats, onQuote]
   );
 
-  useEffect(() => {
-    latestBulletsRef.current = bullets;
-    if (!started || localMode || !isHost()) return;
-    if (bulletSyncTimerRef.current) return;
-    bulletSyncTimerRef.current = setTimeout(() => {
-      bulletSyncTimerRef.current = null;
-      setNetworkBullets(latestBulletsRef.current);
-    }, NETWORK_SYNC_INTERVAL_MS);
-  }, [bullets, started, localMode, setNetworkBullets]);
-
-  useEffect(() => {
-    latestHitsRef.current = hits;
-    if (!started || localMode || !isHost()) return;
-    if (hitSyncTimerRef.current) return;
-    hitSyncTimerRef.current = setTimeout(() => {
-      hitSyncTimerRef.current = null;
-      setNetworkHits(latestHitsRef.current);
-    }, NETWORK_SYNC_INTERVAL_MS);
-  }, [hits, started, localMode, setNetworkHits]);
-
-  const myPlayerId = localMode ? "local-player" : myPlayer()?.id;
-  const visibleBullets = effectiveIsHost ? bullets : networkBullets;
-  const visibleHits = effectiveIsHost ? hits : networkHits;
-
   return (
     <>
       <ResponsiveCamera />
@@ -660,7 +776,7 @@ export const Experience = ({
         );
       })}
 
-      {visibleBullets.map((bullet) => (
+      {bullets.map((bullet) => (
         <Bullet
           key={bullet.id}
           {...bullet}
@@ -670,7 +786,7 @@ export const Experience = ({
         />
       ))}
 
-      {visibleHits.map((hit) => (
+      {hits.map((hit) => (
         <BulletHit
           key={hit.id}
           {...hit}

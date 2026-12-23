@@ -362,18 +362,29 @@ export const SoldierController = memo(({
 
       firing = kb.firing || touchFiring || !!joystick?.isPressed("fire");
 
-      // Sync local mobile input for multiplayer guests so host sees touch controls
+      // Compute swap press edge once per frame (used by both guest sync and host pickup logic)
+      const swapPressed = userPlayer && pressedKeys.current.has("KeyE");
+      const swapEdge =
+        (swapPressed && !swapPressedPrevRef.current) || touchSwap;
+      if (userPlayer) {
+        swapPressedPrevRef.current = swapPressed;
+      }
+
+      // Sync local player input (keyboard + touch) for WebRTC guests so host simulates it
       if (userPlayer && !isLocalMode && !isLocalHost) {
         const quantizedAngle =
           typeof aimAngle === "number" ? Math.round(aimAngle * 50) / 50 : 0;
-        const syncKey = `${touchMoving ? 1 : 0}:${quantizedAngle}:${touchFiring ? 1 : 0}:${touchSwap ? 1 : 0}`;
+        if (touchSwap && mobileInputRef?.current) {
+          mobileInputRef.current.swapRequested = false;
+        }
+        const syncKey = `${moving ? 1 : 0}:${quantizedAngle}:${firing ? 1 : 0}:${swapEdge ? 1 : 0}`;
         if (syncKey !== lastRemoteSyncRef.current) {
           lastRemoteSyncRef.current = syncKey;
           state.setState("mobileInput", {
-            moving: touchMoving,
+            moving,
             angle: quantizedAngle,
-            firing: touchFiring,
-            swapRequested: touchSwap,
+            firing,
+            swapRequested: swapEdge,
           });
         }
       }
@@ -397,17 +408,13 @@ export const SoldierController = memo(({
           lastNearbyIdRef.current = nextId;
           onNearbyPickupChange?.(closest);
         }
-        const swapPressed = pressedKeys.current.has("KeyE");
-        const shouldSwap =
-          (swapPressed && !swapPressedPrevRef.current) || touchSwap;
         if (touchSwap && mobileInputRef?.current) {
           mobileInputRef.current.swapRequested = false;
         }
-        if (shouldSwap && closest && now - lastSwapAt.current > 350) {
+        if (isLocalHost && swapEdge && closest && now - lastSwapAt.current > 350) {
           lastSwapAt.current = now;
           onSwapWeapon?.(state.id, closest.id);
         }
-        swapPressedPrevRef.current = swapPressed;
       } else if (
         !userPlayer &&
         isLocalHost &&
@@ -445,7 +452,7 @@ export const SoldierController = memo(({
       character.current.rotation.y = aimAngle;
     }
 
-    if (moving) {
+    if (moving && isLocalHost) {
       const impulse = {
         x: Math.sin(moveAngle) * MOVEMENT_SPEED * delta,
         y: 0,
@@ -487,6 +494,8 @@ export const SoldierController = memo(({
       if (!isLocalMode && now - lastPosSync.current >= POS_SYNC_INTERVAL_MS) {
         lastPosSync.current = now;
         state.setState("pos", currentPos);
+        state.setState("rotY", lastAngle.current);
+        state.setState("anim", currentAnimationRef.current);
       } else if (isLocalMode) {
         state.setState("pos", currentPos);
       }
@@ -494,6 +503,15 @@ export const SoldierController = memo(({
       const pos = getStat(state, "pos", null);
       if (pos) {
         rigidbody.current.setTranslation(pos, true);
+      }
+      const remoteRotY = getStat(state, "rotY", null);
+      if (typeof remoteRotY === "number") {
+        lastAngle.current = remoteRotY;
+        character.current.rotation.y = remoteRotY;
+      }
+      const remoteAnim = getStat(state, "anim", null);
+      if (remoteAnim) {
+        setAnimIfChanged(remoteAnim);
       }
     }
   });

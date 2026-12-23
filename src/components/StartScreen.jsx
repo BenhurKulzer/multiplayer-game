@@ -1,3 +1,7 @@
+import { useMemo } from "react";
+
+import { pickRandomFunnyName } from "../gameConfig";
+
 const MIN_BOTS = 0;
 const MAX_BOTS = 10;
 
@@ -29,7 +33,8 @@ export const StartScreen = ({
   const increment = () =>
     onBotCountChange(Math.min(effectiveMaxBots, botCount + 1));
 
-  const displayName = profile.name.trim() || "Jogador";
+  const fallbackName = useMemo(() => pickRandomFunnyName(), []);
+  const displayName = profile.name.trim() || fallbackName;
 
   return (
     <div

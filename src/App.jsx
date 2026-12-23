@@ -203,44 +203,6 @@ function App() {
     };
   }, [handleRoomExpired]);
 
-  // Detect PlayroomKit's injected DOM overlay ("Quota exceeded / You have reached your daily usage limit.")
-  useEffect(() => {
-    if (roomExpired) return;
-
-    const checkBodyForQuotaOverlay = () => {
-      const rootEl = document.getElementById("root");
-      for (const node of document.body.children) {
-        if (node === rootEl) continue;
-        const text = (node.textContent || "").toLowerCase();
-        if (
-          text.includes("quota exceeded") ||
-          text.includes("daily usage limit") ||
-          text.includes("reached your daily")
-        ) {
-          node.style.display = "none";
-          handleRoomExpired();
-          return true;
-        }
-      }
-      return false;
-    };
-
-    if (checkBodyForQuotaOverlay()) return;
-
-    const observer = new MutationObserver(() => {
-      if (checkBodyForQuotaOverlay()) {
-        observer.disconnect();
-      }
-    });
-
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-    });
-
-    return () => observer.disconnect();
-  }, [roomExpired, handleRoomExpired]);
-
   const handleReady = useCallback(() => {
     setGameReady(true);
   }, []);
