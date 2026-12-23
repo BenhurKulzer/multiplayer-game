@@ -142,9 +142,14 @@ export const Leaderboard = ({
               type="button"
               onClick={handleCopyRoom}
               title="Copiar link da sala"
-              className="flex h-8 items-center gap-1 rounded-full border border-cyan-400/35 bg-zinc-900/70 px-2.5 text-[11px] font-bold text-cyan-200 shadow-md backdrop-blur-sm transition hover:bg-zinc-800/85 active:scale-95"
+              className="flex h-8 items-center gap-1.5 rounded-full border border-cyan-400/35 bg-zinc-900/70 px-2.5 text-[11px] font-bold text-cyan-200 shadow-md backdrop-blur-sm transition hover:bg-zinc-800/85 active:scale-95"
             >
               <span className="font-mono tracking-wider">{roomCode}</span>
+              {!isTouch && (
+                <span className="text-[10px] font-semibold text-cyan-300/90">
+                  {copied ? "Copiado!" : "· Copiar link"}
+                </span>
+              )}
               <span className="text-[10px] text-cyan-300">
                 {copied ? "✓" : "⧉"}
               </span>

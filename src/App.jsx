@@ -20,10 +20,14 @@ import {
 } from "./fullscreen";
 import { MAX_ROOM_PLAYERS, getWeaponConfig } from "./gameConfig";
 
-const readRoomCodeFromHash = () => {
+const readRoomCodeFromUrl = () => {
   try {
-    const match = window.location.hash.match(/r=([A-Za-z0-9]+)/);
-    return match ? match[1].toUpperCase() : "";
+    const hashMatch = window.location.hash.match(/r=([A-Za-z0-9]+)/i);
+    if (hashMatch) return hashMatch[1].toUpperCase();
+    const params = new URLSearchParams(window.location.search);
+    const queryCode = params.get("r");
+    if (queryCode) return queryCode.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    return "";
   } catch {
     return "";
   }
@@ -62,7 +66,10 @@ function App() {
   const [isTouch, setIsTouch] = useState(isTouchCapableDevice);
   const [profile, setProfile] = useState(loadInitialProfile);
   const [requestedRoomCode, setRequestedRoomCode] = useState(
-    readRoomCodeFromHash
+    readRoomCodeFromUrl
+  );
+  const [joinMode, setJoinMode] = useState(() =>
+    readRoomCodeFromUrl() ? "join" : "create"
   );
   const [activeRoomCode, setActiveRoomCode] = useState("");
   const [roomFullMessage, setRoomFullMessage] = useState("");
@@ -159,6 +166,28 @@ function App() {
     }
   }, []);
 
+  const handleRoomCodeChange = useCallback((code) => {
+    const clean = String(code || "").trim().toUpperCase();
+    setActiveRoomCode(clean);
+    if (clean) {
+      try {
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}${window.location.search}#r=${clean}`
+        );
+      } catch {
+        // ignore history API errors
+      }
+    }
+  }, []);
+
+  const handleJoinError = useCallback((msg) => {
+    setRoomFullMessage(msg || "Não foi possível entrar na sala.");
+    setStartRequested(false);
+    setGameReady(false);
+  }, []);
+
   const handleStart = useCallback(() => {
     if (isMobileDevice()) {
       enterFullscreen();
@@ -237,6 +266,11 @@ function App() {
           onProfileChange={handleProfileChange}
           roomCode={requestedRoomCode}
           onRoomCodeChange={setRequestedRoomCode}
+          joinMode={joinMode}
+          onJoinModeChange={(nextMode) => {
+            setJoinMode(nextMode);
+            setRoomFullMessage("");
+          }}
           botCount={initialBotCount}
           onBotCountChange={setInitialBotCount}
           maxBots={MAX_ROOM_PLAYERS - 1}
@@ -365,12 +399,13 @@ function App() {
               downgradedPerformance={downgradedPerformance}
               started={startRequested}
               playerProfile={profile}
-              initialBotCount={initialBotCount}
-              requestedRoomCode={requestedRoomCode}
+              initialBotCount={joinMode === "create" ? initialBotCount : 0}
+              requestedRoomCode={joinMode === "join" ? requestedRoomCode : ""}
               mobileInputRef={mobileInputRef}
               onReady={handleReady}
-              onRoomCodeChange={setActiveRoomCode}
+              onRoomCodeChange={handleRoomCodeChange}
               onRoomFull={handleRoomFull}
+              onJoinError={handleJoinError}
               onRoomExpired={handleRoomExpired}
               onPlayersChange={setPlayersSummary}
               onCanManageBotsChange={setCanManageBots}

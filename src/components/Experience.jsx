@@ -112,6 +112,7 @@ export const Experience = ({
   onReady,
   onRoomCodeChange,
   onRoomFull,
+  onJoinError,
   onPlayersChange,
   onCanManageBotsChange,
   onQuote,
@@ -500,10 +501,13 @@ export const Experience = ({
         return;
       } catch (err) {
         console.warn(
-          "PeerJS WebRTC indisponível para entrar na sala, iniciando em modo local:",
+          "PeerJS WebRTC indisponível para entrar na sala:",
           err?.message || err
         );
-        startLocalFallback();
+        startedRef.current = false;
+        onJoinError?.(
+          `Não foi possível entrar na sala ${cleanCode}. Verifique o código ou se o host ainda está online.`
+        );
         return;
       }
     }
@@ -629,6 +633,7 @@ export const Experience = ({
     onQuote,
     onRoomCodeChange,
     onRoomFull,
+    onJoinError,
     requestedRoomCode,
     startLocalFallback,
   ]);

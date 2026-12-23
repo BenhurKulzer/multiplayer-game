@@ -20,6 +20,8 @@ export const StartScreen = ({
   onProfileChange,
   roomCode,
   onRoomCodeChange,
+  joinMode = "create",
+  onJoinModeChange,
   botCount,
   onBotCountChange,
   maxBots = 5,
@@ -35,6 +37,8 @@ export const StartScreen = ({
 
   const fallbackName = useMemo(() => pickRandomFunnyName(), []);
   const displayName = profile.name.trim() || fallbackName;
+  const isJoinMode = joinMode === "join";
+  const canSubmit = !isStarting && (!isJoinMode || roomCode.trim().length > 0);
 
   return (
     <div
@@ -49,6 +53,7 @@ export const StartScreen = ({
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (!canSubmit) return;
           onStart();
         }}
         className="my-auto w-full max-w-sm rounded-2xl border border-white/15 bg-zinc-900/92 p-4 text-white shadow-2xl sm:p-5 [@media(orientation:landscape)_and_(max-height:520px)]:max-w-xl [@media(orientation:landscape)_and_(max-height:520px)]:p-3.5"
@@ -147,65 +152,98 @@ export const StartScreen = ({
             </div>
           </div>
 
-          {/* Right column: Room code + Bots + Start */}
+          {/* Right column: Mode toggle (Nova sala / Entrar em sala) + Start */}
           <div className="flex flex-col justify-between gap-2.5">
-            <div className="rounded-xl border border-white/10 bg-zinc-800/70 p-2.5">
-              <label
-                htmlFor="room-code"
-                className="mb-1 block text-[11px] font-medium text-zinc-400"
-              >
-                Código da sala (opcional)
-              </label>
-              <input
-                id="room-code"
-                type="text"
-                maxLength={10}
-                value={roomCode}
-                onChange={(e) =>
-                  onRoomCodeChange(
-                    e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "")
-                  )
-                }
-                placeholder="Nova sala se vazio"
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-zinc-800/70 p-1">
+              <button
+                type="button"
                 disabled={isStarting}
-                className="w-full rounded-lg border border-white/15 bg-zinc-900 px-2.5 py-1.5 font-mono text-sm font-bold uppercase tracking-widest text-cyan-300 outline-none placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-zinc-500 focus:border-cyan-400"
-              />
+                onClick={() => onJoinModeChange?.("create")}
+                className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                  !isJoinMode
+                    ? "bg-cyan-500 text-zinc-950 shadow-sm"
+                    : "text-zinc-300 hover:bg-white/5"
+                }`}
+              >
+                Nova sala
+              </button>
+              <button
+                type="button"
+                disabled={isStarting}
+                onClick={() => onJoinModeChange?.("join")}
+                className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                  isJoinMode
+                    ? "bg-cyan-500 text-zinc-950 shadow-sm"
+                    : "text-zinc-300 hover:bg-white/5"
+                }`}
+              >
+                Entrar em sala
+              </button>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-zinc-800/70 p-2.5">
-              <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-xs font-medium text-zinc-200">Bots</span>
-                <span className="text-[11px] text-zinc-400">
-                  {MIN_BOTS}–{effectiveMaxBots}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={decrement}
-                  disabled={isStarting || botCount <= MIN_BOTS}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-700 text-lg font-bold text-white transition hover:bg-zinc-600 disabled:cursor-not-allowed disabled:opacity-40"
-                  aria-label="Diminuir bots"
+            {isJoinMode ? (
+              <div className="rounded-xl border border-white/10 bg-zinc-800/70 p-2.5">
+                <label
+                  htmlFor="room-code"
+                  className="mb-1 block text-[11px] font-medium text-zinc-400"
                 >
-                  −
-                </button>
-
-                <span className="flex-1 text-center text-xl font-bold tabular-nums">
-                  {botCount}
-                </span>
-
-                <button
-                  type="button"
-                  onClick={increment}
-                  disabled={isStarting || botCount >= effectiveMaxBots}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-700 text-lg font-bold text-white transition hover:bg-zinc-600 disabled:cursor-not-allowed disabled:opacity-40"
-                  aria-label="Aumentar bots"
-                >
-                  +
-                </button>
+                  Código da sala existente
+                </label>
+                <input
+                  id="room-code"
+                  type="text"
+                  maxLength={10}
+                  value={roomCode}
+                  onChange={(e) =>
+                    onRoomCodeChange(
+                      e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "")
+                    )
+                  }
+                  placeholder="Ex: AB3CD"
+                  disabled={isStarting}
+                  autoFocus={!isTouch}
+                  className="w-full rounded-lg border border-white/15 bg-zinc-900 px-2.5 py-2 font-mono text-sm font-bold uppercase tracking-widest text-cyan-300 outline-none placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-zinc-500 focus:border-cyan-400"
+                />
+                <p className="mt-1.5 text-[10px] text-zinc-400">
+                  Os bots são gerenciados pelo host da sala.
+                </p>
               </div>
-            </div>
+            ) : (
+              <div className="rounded-xl border border-white/10 bg-zinc-800/70 p-2.5">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-xs font-medium text-zinc-200">Bots</span>
+                  <span className="text-[11px] text-zinc-400">
+                    {MIN_BOTS}–{effectiveMaxBots}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={decrement}
+                    disabled={isStarting || botCount <= MIN_BOTS}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-700 text-lg font-bold text-white transition hover:bg-zinc-600 disabled:cursor-not-allowed disabled:opacity-40"
+                    aria-label="Diminuir bots"
+                  >
+                    −
+                  </button>
+
+                  <span className="flex-1 text-center text-xl font-bold tabular-nums">
+                    {botCount}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={increment}
+                    disabled={isStarting || botCount >= effectiveMaxBots}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-700 text-lg font-bold text-white transition hover:bg-zinc-600 disabled:cursor-not-allowed disabled:opacity-40"
+                    aria-label="Aumentar bots"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            )}
 
             {roomFullMessage && (
               <div className="rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-center text-xs font-semibold text-red-200">
@@ -215,10 +253,16 @@ export const StartScreen = ({
 
             <button
               type="submit"
-              disabled={isStarting}
-              className="w-full rounded-xl bg-cyan-500 py-2.5 text-sm font-extrabold text-zinc-950 transition hover:bg-cyan-400 active:scale-[0.99] disabled:cursor-wait disabled:opacity-70"
+              disabled={!canSubmit}
+              className="w-full rounded-xl bg-cyan-500 py-2.5 text-sm font-extrabold text-zinc-950 transition hover:bg-cyan-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isStarting ? "Iniciando..." : "Iniciar Partida"}
+              {isStarting
+                ? isJoinMode
+                  ? "Entrando..."
+                  : "Criando sala..."
+                : isJoinMode
+                  ? "Entrar na Sala"
+                  : "Iniciar Nova Sala"}
             </button>
           </div>
         </div>
