@@ -5,7 +5,7 @@ import { Canvas } from "@react-three/fiber";
 import { Bloom, EffectComposer } from "@react-three/postprocessing";
 import { Physics } from "@react-three/rapier";
 
-import { Experience } from "./components/Experience";
+import { Experience, isRoomExpiredError } from "./components/Experience";
 import { Leaderboard } from "./components/Leaderboard";
 import { MobileControls } from "./components/MobileControls";
 import {
@@ -66,6 +66,7 @@ function App() {
   );
   const [activeRoomCode, setActiveRoomCode] = useState("");
   const [roomFullMessage, setRoomFullMessage] = useState("");
+  const [roomExpired, setRoomExpired] = useState(false);
   const [initialBotCount, setInitialBotCount] = useState(2);
   const [startRequested, setStartRequested] = useState(false);
   const [gameReady, setGameReady] = useState(false);
@@ -172,6 +173,36 @@ function App() {
     setGameReady(false);
   }, []);
 
+  const handleRoomExpired = useCallback(() => {
+    setRoomExpired(true);
+    setStartRequested(false);
+    setGameReady(false);
+  }, []);
+
+  const handleRestartNewRoom = useCallback(() => {
+    const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+    window.location.replace(cleanUrl);
+  }, []);
+
+  useEffect(() => {
+    const onUnhandledRejection = (event) => {
+      if (isRoomExpiredError(event?.reason)) {
+        handleRoomExpired();
+      }
+    };
+    const onWindowError = (event) => {
+      if (isRoomExpiredError(event?.error || event?.message)) {
+        handleRoomExpired();
+      }
+    };
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    window.addEventListener("error", onWindowError);
+    return () => {
+      window.removeEventListener("unhandledrejection", onUnhandledRejection);
+      window.removeEventListener("error", onWindowError);
+    };
+  }, [handleRoomExpired]);
+
   const handleReady = useCallback(() => {
     setGameReady(true);
   }, []);
@@ -200,7 +231,7 @@ function App() {
     <>
       <Loader />
 
-      {!gameReady && (
+      {!gameReady && !roomExpired && (
         <StartScreen
           profile={profile}
           onProfileChange={handleProfileChange}
@@ -214,6 +245,27 @@ function App() {
           isStarting={startRequested && !gameReady}
           isTouch={isTouch}
         />
+      )}
+
+      {roomExpired && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-xs rounded-2xl border border-amber-400/40 bg-zinc-900/95 p-5 text-center text-white shadow-2xl">
+            <div className="mb-2 text-3xl">⏳</div>
+            <h2 className="text-lg font-extrabold tracking-tight text-amber-300">
+              Sala expirada
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
+              A cota desta sala foi excedida ou ela expirou. Clique abaixo para iniciar uma nova sala.
+            </p>
+            <button
+              type="button"
+              onClick={handleRestartNewRoom}
+              className="mt-4 w-full rounded-xl bg-cyan-500 py-2.5 text-sm font-extrabold text-zinc-950 transition hover:bg-cyan-400 active:scale-[0.98]"
+            >
+              Iniciar nova sala
+            </button>
+          </div>
+        </div>
       )}
 
       {gameReady && (
@@ -319,6 +371,7 @@ function App() {
               onReady={handleReady}
               onRoomCodeChange={setActiveRoomCode}
               onRoomFull={handleRoomFull}
+              onRoomExpired={handleRoomExpired}
               onPlayersChange={setPlayersSummary}
               onCanManageBotsChange={setCanManageBots}
               onQuote={handleQuote}

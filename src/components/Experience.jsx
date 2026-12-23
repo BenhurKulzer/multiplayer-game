@@ -45,6 +45,17 @@ const MAX_ACTIVE_BULLETS = 28;
 const MAX_ACTIVE_HITS = 12;
 const NETWORK_SYNC_INTERVAL_MS = 50;
 
+export const isRoomExpiredError = (value) => {
+  const msg = String(value?.message || value?.reason || value || "").toLowerCase();
+  return (
+    msg.includes("quota") ||
+    msg.includes("no-game-id") ||
+    msg.includes("no game id") ||
+    msg.includes("room expired") ||
+    msg.includes("expired")
+  );
+};
+
 const createMemoryState = (id, data, { isBot = false, isLocal = false } = {}) => ({
   id,
   isBot,
@@ -96,6 +107,7 @@ export const Experience = ({
   onReady,
   onRoomCodeChange,
   onRoomFull,
+  onRoomExpired,
   onPlayersChange,
   onCanManageBotsChange,
   onQuote,
@@ -347,6 +359,11 @@ export const Experience = ({
       ]);
     } catch (err) {
       const msg = String(err?.message || err || "");
+      if (isRoomExpiredError(msg)) {
+        startedRef.current = false;
+        onRoomExpired?.();
+        return;
+      }
       if (msg.toLowerCase().includes("limit") || msg.toLowerCase().includes("full")) {
         startedRef.current = false;
         onRoomFull?.("Sala cheia! Todos os slots estão ocupados por jogadores.");
@@ -468,6 +485,7 @@ export const Experience = ({
     markReady,
     onQuote,
     onRoomCodeChange,
+    onRoomExpired,
     onRoomFull,
     requestedRoomCode,
     startLocalFallback,
