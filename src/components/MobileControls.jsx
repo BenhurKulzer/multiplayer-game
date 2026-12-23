@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from "react";
 
 import { getWeaponConfig } from "../gameConfig";
 
-const JOYSTICK_RADIUS = 38;
+const JOYSTICK_RADIUS = 44;
 const JOYSTICK_DEADZONE = 6;
+const RING_SIZE = 96;
 
 export const MobileControls = ({ inputRef, nearbyPickup }) => {
+  const zoneRef = useRef(null);
   const knobRef = useRef(null);
   const ringRef = useRef(null);
   const movePointerIdRef = useRef(null);
@@ -13,6 +15,13 @@ export const MobileControls = ({ inputRef, nearbyPickup }) => {
   const originRef = useRef({ x: 0, y: 0 });
   const [isFiring, setIsFiring] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
+
+  const resetRingPosition = () => {
+    if (!ringRef.current) return;
+    ringRef.current.style.left = "max(1rem, env(safe-area-inset-left))";
+    ringRef.current.style.bottom = "max(1rem, env(safe-area-inset-bottom))";
+    ringRef.current.style.top = "auto";
+  };
 
   const resetMove = () => {
     movePointerIdRef.current = null;
@@ -23,6 +32,7 @@ export const MobileControls = ({ inputRef, nearbyPickup }) => {
     if (knobRef.current) {
       knobRef.current.style.transform = "translate3d(0px, 0px, 0px)";
     }
+    resetRingPosition();
     setIsMoving(false);
   };
 
@@ -82,14 +92,20 @@ export const MobileControls = ({ inputRef, nearbyPickup }) => {
     movePointerIdRef.current = e.pointerId;
     e.currentTarget.setPointerCapture?.(e.pointerId);
 
-    const rect = ringRef.current?.getBoundingClientRect();
-    if (rect) {
-      originRef.current = {
-        x: rect.left + rect.width / 2,
-        y: rect.top + rect.height / 2,
-      };
-    } else {
-      originRef.current = { x: e.clientX, y: e.clientY };
+    const half = RING_SIZE / 2;
+    const zoneRect = zoneRef.current?.getBoundingClientRect();
+    const minX = half + 6;
+    const maxX = window.innerWidth * 0.52 - half;
+    const minY = (zoneRect?.top ?? 0) + half + 6;
+    const maxY = window.innerHeight - half - 6;
+    const clampedX = Math.max(minX, Math.min(maxX, e.clientX));
+    const clampedY = Math.max(minY, Math.min(maxY, e.clientY));
+
+    originRef.current = { x: clampedX, y: clampedY };
+    if (ringRef.current) {
+      ringRef.current.style.left = `${clampedX - half}px`;
+      ringRef.current.style.top = `${clampedY - half}px`;
+      ringRef.current.style.bottom = "auto";
     }
     setIsMoving(true);
     updateJoystickFromPoint(e.clientX, e.clientY);
@@ -141,37 +157,43 @@ export const MobileControls = ({ inputRef, nearbyPickup }) => {
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 select-none">
-      {/* Bottom-left virtual thumbstick */}
+      {/* Large floating joystick touch zone covering the left side below the top HUD */}
       <div
-        className="pointer-events-auto fixed flex h-28 w-28 touch-none items-center justify-center sm:h-32 sm:w-32"
+        ref={zoneRef}
+        className="pointer-events-auto fixed bottom-0 left-0 touch-none"
         style={{
-          left: "max(0.75rem, env(safe-area-inset-left))",
-          bottom: "max(0.75rem, env(safe-area-inset-bottom))",
+          width: "52vw",
+          top: "calc(max(0.5rem, env(safe-area-inset-top)) + 4.5rem)",
         }}
         onPointerDown={handleMovePointerDown}
         onPointerMove={handleMovePointerMove}
         onPointerUp={handleMovePointerUp}
         onPointerCancel={handleMovePointerUp}
         aria-label="Controle de movimento"
+      />
+
+      {/* Minimal visual ring (rests in bottom-left, follows thumb when active) */}
+      <div
+        ref={ringRef}
+        className={`pointer-events-none fixed flex h-24 w-24 items-center justify-center rounded-full border transition-colors ${
+          isMoving
+            ? "border-cyan-400/70 bg-zinc-900/35"
+            : "border-white/25 bg-zinc-900/20"
+        } backdrop-blur-[2px]`}
+        style={{
+          left: "max(1rem, env(safe-area-inset-left))",
+          bottom: "max(1rem, env(safe-area-inset-bottom))",
+        }}
       >
         <div
-          ref={ringRef}
-          className={`flex h-24 w-24 items-center justify-center rounded-full border transition-colors ${
+          ref={knobRef}
+          className={`h-10 w-10 rounded-full border shadow-md transition-colors ${
             isMoving
-              ? "border-cyan-400/70 bg-zinc-900/35"
-              : "border-white/25 bg-zinc-900/20"
-          } backdrop-blur-[2px]`}
-        >
-          <div
-            ref={knobRef}
-            className={`h-10 w-10 rounded-full border shadow-md transition-colors ${
-              isMoving
-                ? "border-cyan-200/90 bg-cyan-400/65"
-                : "border-white/40 bg-white/30"
-            }`}
-            style={{ willChange: "transform" }}
-          />
-        </div>
+              ? "border-cyan-200/90 bg-cyan-400/65"
+              : "border-white/40 bg-white/30"
+          }`}
+          style={{ willChange: "transform" }}
+        />
       </div>
 
       {/* Bottom-right action buttons (minimal: Fire + contextual Swap) */}
