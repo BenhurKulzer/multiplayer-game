@@ -99,6 +99,7 @@ export const SoldierController = memo(({
   const lastNearbyIdRef = useRef(null);
   const swapPressedPrevRef = useRef(false);
   const lastRemoteSyncRef = useRef("");
+  const lastRemoteSyncAtRef = useRef(0);
   const searchGoalRef = useRef(null);
   const waypointsRef = useRef([]);
   const lastCheckPosRef = useRef({ x: 0, z: 0, at: 0 });
@@ -112,6 +113,7 @@ export const SoldierController = memo(({
   const hasCameraSnappedRef = useRef(false);
   const respawnTimerRef = useRef(null);
   const pressedKeys = useRef(new Set());
+  const tappedKeys = useRef(new Set());
   const controls = useRef();
   const directionalLight = useRef();
   const prevHealthRef = useRef(100);
@@ -332,8 +334,13 @@ export const SoldierController = memo(({
         }
       }
     } else {
+      const activeKeys =
+        tappedKeys.current.size > 0
+          ? new Set([...pressedKeys.current, ...tappedKeys.current])
+          : pressedKeys.current;
+
       const kb = userPlayer
-        ? getKeyboardInput(pressedKeys.current)
+        ? getKeyboardInput(activeKeys)
         : { moving: false, angle: null, firing: false };
 
       const touch = userPlayer
@@ -363,11 +370,14 @@ export const SoldierController = memo(({
       firing = kb.firing || touchFiring || !!joystick?.isPressed("fire");
 
       // Compute swap press edge once per frame (used by both guest sync and host pickup logic)
-      const swapPressed = userPlayer && pressedKeys.current.has("KeyE");
+      const swapPressed = userPlayer && activeKeys.has("KeyE");
       const swapEdge =
         (swapPressed && !swapPressedPrevRef.current) || touchSwap;
       if (userPlayer) {
         swapPressedPrevRef.current = swapPressed;
+        if (tappedKeys.current.size > 0) {
+          tappedKeys.current.clear();
+        }
       }
 
       // Sync local player input (keyboard + touch) for WebRTC guests so host simulates it
@@ -378,8 +388,13 @@ export const SoldierController = memo(({
           mobileInputRef.current.swapRequested = false;
         }
         const syncKey = `${moving ? 1 : 0}:${quantizedAngle}:${firing ? 1 : 0}:${swapEdge ? 1 : 0}`;
-        if (syncKey !== lastRemoteSyncRef.current) {
+        const activeInput = moving || firing || swapEdge;
+        if (
+          syncKey !== lastRemoteSyncRef.current ||
+          (activeInput && now - lastRemoteSyncAtRef.current >= 120)
+        ) {
           lastRemoteSyncRef.current = syncKey;
+          lastRemoteSyncAtRef.current = now;
           state.setState("mobileInput", {
             moving,
             angle: quantizedAngle,
@@ -519,6 +534,7 @@ export const SoldierController = memo(({
   useEffect(() => {
     if (!userPlayer) {
       pressedKeys.current.clear();
+      tappedKeys.current.clear();
       return;
     }
 
@@ -529,29 +545,54 @@ export const SoldierController = memo(({
         target.tagName === "SELECT" ||
         target.isContentEditable);
 
+    const resolveKeyCode = (e) => {
+      if (e.code && isControlKey(e.code)) return e.code;
+      const key = String(e.key || "").toLowerCase();
+      if (key === "w") return "KeyW";
+      if (key === "a") return "KeyA";
+      if (key === "s") return "KeyS";
+      if (key === "d") return "KeyD";
+      if (key === "e") return "KeyE";
+      if (key === " " || key === "spacebar") return "Space";
+      if (key === "arrowup") return "ArrowUp";
+      if (key === "arrowdown") return "ArrowDown";
+      if (key === "arrowleft") return "ArrowLeft";
+      if (key === "arrowright") return "ArrowRight";
+      return null;
+    };
+
     const onKeyDown = (e) => {
       if (isEditable(e.target)) return;
-      if (isControlKey(e.code)) {
+      const code = resolveKeyCode(e);
+      if (code) {
         e.preventDefault();
-        pressedKeys.current.add(e.code);
+        pressedKeys.current.add(code);
+        tappedKeys.current.add(code);
       }
     };
 
     const onKeyUp = (e) => {
-      pressedKeys.current.delete(e.code);
+      const code = resolveKeyCode(e);
+      if (code) {
+        pressedKeys.current.delete(code);
+      }
+      if (e.code) {
+        pressedKeys.current.delete(e.code);
+      }
     };
 
     const onBlur = () => {
       pressedKeys.current.clear();
+      tappedKeys.current.clear();
     };
 
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
     window.addEventListener("blur", onBlur);
 
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
       window.removeEventListener("blur", onBlur);
     };
   }, [userPlayer]);

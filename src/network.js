@@ -356,11 +356,13 @@ export const createGuestSession = async ({
     roomCode: cleanCode,
     peerId,
     sendInput(input) {
-      if (destroyed || !conn.open) return;
+      if (destroyed || !conn.open) return false;
       try {
         conn.send({ type: "input", input });
+        return true;
       } catch {
         // ignore send errors
+        return false;
       }
     },
     destroy() {

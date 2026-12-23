@@ -460,6 +460,8 @@ export const Experience = ({
           roomCode: cleanCode,
           profile: buildLocalProfile(),
           onPeerReady: (peerId) => {
+            setRole("guest");
+            roleRef.current = "guest";
             setMyPlayerId(peerId);
             myPlayerIdRef.current = peerId;
           },
