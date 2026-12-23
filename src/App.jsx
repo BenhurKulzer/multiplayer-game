@@ -96,6 +96,59 @@ function App() {
     };
   }, []);
 
+  // Block pinch-zoom and double-tap zoom on mobile browsers (including iOS Safari)
+  useEffect(() => {
+    const isEditable = (target) =>
+      target instanceof HTMLElement &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" ||
+        target.isContentEditable);
+
+    let lastTouchEnd = 0;
+
+    const preventZoom = (e) => {
+      e.preventDefault();
+    };
+
+    const onTouchMove = (e) => {
+      if (e.scale !== undefined && e.scale !== 1) {
+        e.preventDefault();
+      }
+    };
+
+    const onTouchEnd = (e) => {
+      if (isEditable(e.target)) return;
+      const now = Date.now();
+      if (now - lastTouchEnd <= 320) {
+        e.preventDefault();
+      }
+      lastTouchEnd = now;
+    };
+
+    const onWheel = (e) => {
+      if (e.ctrlKey) {
+        e.preventDefault();
+      }
+    };
+
+    document.addEventListener("gesturestart", preventZoom, { passive: false });
+    document.addEventListener("gesturechange", preventZoom, { passive: false });
+    document.addEventListener("gestureend", preventZoom, { passive: false });
+    document.addEventListener("touchmove", onTouchMove, { passive: false });
+    document.addEventListener("touchend", onTouchEnd, { passive: false });
+    window.addEventListener("wheel", onWheel, { passive: false });
+
+    return () => {
+      document.removeEventListener("gesturestart", preventZoom);
+      document.removeEventListener("gesturechange", preventZoom);
+      document.removeEventListener("gestureend", preventZoom);
+      document.removeEventListener("touchmove", onTouchMove);
+      document.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("wheel", onWheel);
+    };
+  }, []);
+
   const handleProfileChange = useCallback((nextProfile) => {
     setProfile(nextProfile);
     try {

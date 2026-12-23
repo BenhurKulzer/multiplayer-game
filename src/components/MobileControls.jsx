@@ -155,8 +155,15 @@ export const MobileControls = ({ inputRef, nearbyPickup }) => {
     ? getWeaponConfig(nearbyPickup.weapon).label
     : "";
 
+  const preventGesture = (e) => {
+    e.preventDefault();
+  };
+
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 select-none">
+    <div
+      className="pointer-events-none fixed inset-0 z-20 select-none"
+      onContextMenu={preventGesture}
+    >
       {/* Large floating joystick touch zone covering the left side below the top HUD */}
       <div
         ref={zoneRef}
@@ -164,11 +171,15 @@ export const MobileControls = ({ inputRef, nearbyPickup }) => {
         style={{
           width: "52vw",
           top: "calc(max(0.5rem, env(safe-area-inset-top)) + 4.5rem)",
+          touchAction: "none",
+          WebkitUserSelect: "none",
         }}
         onPointerDown={handleMovePointerDown}
         onPointerMove={handleMovePointerMove}
         onPointerUp={handleMovePointerUp}
         onPointerCancel={handleMovePointerUp}
+        onDoubleClick={preventGesture}
+        onContextMenu={preventGesture}
         aria-label="Controle de movimento"
       />
 
@@ -208,6 +219,10 @@ export const MobileControls = ({ inputRef, nearbyPickup }) => {
           <button
             type="button"
             onPointerDown={handleSwapPointerDown}
+            onTouchEnd={preventGesture}
+            onDoubleClick={preventGesture}
+            onContextMenu={preventGesture}
+            style={{ touchAction: "none", WebkitUserSelect: "none" }}
             aria-label={`Trocar por ${pickupLabel}`}
             className="pointer-events-auto flex touch-none items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-400/85 px-3 py-1.5 text-[11px] font-extrabold text-zinc-950 shadow-lg backdrop-blur-sm active:scale-95"
           >
@@ -232,6 +247,10 @@ export const MobileControls = ({ inputRef, nearbyPickup }) => {
           onPointerDown={handleFirePointerDown}
           onPointerUp={handleFirePointerUp}
           onPointerCancel={handleFirePointerUp}
+          onTouchEnd={preventGesture}
+          onDoubleClick={preventGesture}
+          onContextMenu={preventGesture}
+          style={{ touchAction: "none", WebkitUserSelect: "none" }}
           aria-label="Atirar"
           className={`pointer-events-auto flex h-[68px] w-[68px] touch-none items-center justify-center rounded-full border-2 shadow-lg backdrop-blur-[2px] transition active:scale-95 ${
             isFiring
