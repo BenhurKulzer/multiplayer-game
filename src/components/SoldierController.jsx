@@ -517,12 +517,34 @@ export const SoldierController = memo(({
     } else {
       const pos = getStat(state, "pos", null);
       if (pos) {
-        rigidbody.current.setTranslation(pos, true);
+        const dx = pos.x - currentPos.x;
+        const dy = pos.y - currentPos.y;
+        const dz = pos.z - currentPos.z;
+        const distSq = dx * dx + dy * dy + dz * dz;
+        // Snap immediately on spawn/respawn/large jumps, otherwise interpolate smoothly
+        if (distSq > 16) {
+          rigidbody.current.setTranslation(pos, true);
+        } else if (distSq > 0.0004) {
+          const alpha = 1 - Math.exp(-18 * delta);
+          rigidbody.current.setTranslation(
+            {
+              x: currentPos.x + dx * alpha,
+              y: currentPos.y + dy * alpha,
+              z: currentPos.z + dz * alpha,
+            },
+            true
+          );
+        }
       }
       const remoteRotY = getStat(state, "rotY", null);
       if (typeof remoteRotY === "number") {
-        lastAngle.current = remoteRotY;
-        character.current.rotation.y = remoteRotY;
+        let diff = remoteRotY - lastAngle.current;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const rotAlpha = 1 - Math.exp(-20 * delta);
+        const nextAngle = Math.abs(diff) > 0.005 ? lastAngle.current + diff * rotAlpha : remoteRotY;
+        lastAngle.current = nextAngle;
+        character.current.rotation.y = nextAngle;
       }
       const remoteAnim = getStat(state, "anim", null);
       if (remoteAnim) {

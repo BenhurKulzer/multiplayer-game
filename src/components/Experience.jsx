@@ -58,21 +58,36 @@ const createMemoryState = (
   onQuit: () => () => {},
 });
 
-const serializePlayer = ({ state }) => ({
-  id: state.id,
-  isBot: isBotPlayer(state),
-  health: getStat(state, "health", 100),
-  deaths: getStat(state, "deaths", 0),
-  kills: getStat(state, "kills", 0),
-  dead: !!getStat(state, "dead", false),
-  pos: getStat(state, "pos", null),
-  rotY: getStat(state, "rotY", 0),
-  anim: getStat(state, "anim", "Idle"),
-  team: getStat(state, "team", "blue"),
-  weapon: getStat(state, "weapon", "AK"),
-  profile: getStat(state, "profile", null),
-  customProfile: getStat(state, "customProfile", null),
-});
+const round2 = (v) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) / 100 : v;
+
+const serializePlayer = ({ state }) => {
+  const pos = getStat(state, "pos", null);
+  return {
+    id: state.id,
+    isBot: isBotPlayer(state),
+    health: getStat(state, "health", 100),
+    deaths: getStat(state, "deaths", 0),
+    kills: getStat(state, "kills", 0),
+    dead: !!getStat(state, "dead", false),
+    pos: pos ? { x: round2(pos.x), y: round2(pos.y), z: round2(pos.z) } : null,
+    rotY: round2(getStat(state, "rotY", 0)),
+    anim: getStat(state, "anim", "Idle"),
+    team: getStat(state, "team", "blue"),
+    weapon: getStat(state, "weapon", "AK"),
+    profile: getStat(state, "profile", null),
+    customProfile: getStat(state, "customProfile", null),
+  };
+};
+
+const getPickupsSignature = (list) =>
+  list.map((pk) => `${pk.id}:${pk.weapon}`).join("|");
+
+const getBulletIdsSignature = (list) =>
+  list.map((b) => b.id).join("|");
+
+const getHitIdsSignature = (list) =>
+  list.map((h) => h.id).join("|");
 
 const ResponsiveCamera = () => {
   const camera = useThree((s) => s.camera);
@@ -149,6 +164,9 @@ export const Experience = ({
   const myPlayerIdRef = useRef("local-player");
   const hitBulletIdsRef = useRef(new Set());
   const readyCalledRef = useRef(false);
+  const lastPickupsSigRef = useRef("");
+  const lastBulletsSigRef = useRef("");
+  const lastHitsSigRef = useRef("");
 
   const effectiveIsHost = localMode || role === "host";
   const playerProfileRef = useRef(playerProfile);
@@ -371,6 +389,7 @@ export const Experience = ({
           playersRef.current.map((entry) => [entry.state.id, entry])
         );
         let listChanged = incomingIds.size !== playersRef.current.length;
+        let statsChanged = listChanged;
 
         const nextPlayers = snapshot.players.map((snapPlayer) => {
           const isMe = snapPlayer.id === myPlayerIdRef.current;
@@ -378,6 +397,17 @@ export const Experience = ({
           if (existing) {
             const data = existing.state.state;
             existing.state.isLocal = isMe;
+            if (
+              data.health !== snapPlayer.health ||
+              data.deaths !== snapPlayer.deaths ||
+              data.kills !== snapPlayer.kills ||
+              data.dead !== snapPlayer.dead ||
+              data.team !== snapPlayer.team ||
+              data.weapon !== snapPlayer.weapon ||
+              data.profile?.name !== snapPlayer.profile?.name
+            ) {
+              statsChanged = true;
+            }
             data.health = snapPlayer.health;
             data.deaths = snapPlayer.deaths;
             data.kills = snapPlayer.kills;
@@ -435,17 +465,31 @@ export const Experience = ({
         if (listChanged) {
           setPlayers(nextPlayers);
         }
-        bumpStats();
+        if (statsChanged) {
+          bumpStats();
+        }
       }
 
       if (Array.isArray(snapshot.bullets)) {
-        setBullets(snapshot.bullets);
+        const nextBulletsSig = getBulletIdsSignature(snapshot.bullets);
+        if (nextBulletsSig !== lastBulletsSigRef.current) {
+          lastBulletsSigRef.current = nextBulletsSig;
+          setBullets(snapshot.bullets);
+        }
       }
       if (Array.isArray(snapshot.hits)) {
-        setHits(snapshot.hits);
+        const nextHitsSig = getHitIdsSignature(snapshot.hits);
+        if (nextHitsSig !== lastHitsSigRef.current) {
+          lastHitsSigRef.current = nextHitsSig;
+          setHits(snapshot.hits);
+        }
       }
       if (Array.isArray(snapshot.pickups)) {
-        setPickups(snapshot.pickups);
+        const nextPickupsSig = getPickupsSignature(snapshot.pickups);
+        if (nextPickupsSig !== lastPickupsSigRef.current) {
+          lastPickupsSigRef.current = nextPickupsSig;
+          setPickups(snapshot.pickups);
+        }
       }
     },
     [bumpStats]
